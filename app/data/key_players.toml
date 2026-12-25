@@ -65,8 +65,6 @@ season_share = 0.5
 # points par sack et par QB hit concédés.
 line_sack = 15
 line_hit = 5
-# Note maison sur 99 : 99 = le meilleur du poste, note_base = le score médian.
-note_base = 60
 
 [rankings]
 # Onglet « Joueurs » : les meilleurs joueurs à chaque poste, toutes équipes

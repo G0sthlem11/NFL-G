@@ -170,3 +170,13 @@ def test_best_team(client):
     assert client.get("/api/best/2").json()["offense"] == []  # pas encore jouée
     assert client.get("/api/best/season").json()["week"] is None
     assert client.get("/api/best/40").status_code == 404
+
+
+def test_madden_ratings_only_for_their_season(client, tmp_path, monkeypatch):
+    path = tmp_path / "madden.json"
+    monkeypatch.setattr("app.data.repository.MADDEN_PATH", path)
+    assert client.get("/api/madden").json()["ratings"] == {}  # fichier absent
+    path.write_text('{"season": 2026, "update": "Week 6", "ratings": {"P1": 91}}', encoding="utf-8")
+    assert client.get("/api/madden").json()["ratings"] == {"P1": 91}
+    path.write_text('{"season": 2025, "ratings": {"P1": 91}}', encoding="utf-8")
+    assert client.get("/api/madden").json()["ratings"] == {}
