@@ -533,6 +533,12 @@ ol.group.rk-list > .pl + .pl::before { left: 84px; }
 @supports (color: oklch(from red l c h)) {
   .fut-bg { background: linear-gradient(180deg, #1a1a1a 12%, oklch(from var(--team-card) clamp(0.38, calc(l * 1.25), 0.68) calc(c * 1.35) h) 100%); }
 }
+/* Le bas du portrait se fond dans la couleur d'équipe, foncée derrière le nom. */
+.fut { --deep: color-mix(in oklab, var(--team-card) 50%, #000); }
+@supports (color: oklch(from red l c h)) {
+  .fut { --deep: oklch(from var(--team-card) clamp(0.2, calc(l * 0.62), 0.34) calc(c * 1.1) h); }
+}
+.fut-bg:not(.card-back)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 66%, color-mix(in oklab, var(--deep) 88%, transparent) 80%, transparent 112%); }
 /* Portrait : tête au-dessus du nom. Il reste dans la carte, coupé à ses bords
    arrondis, et s'efface vers le bas. */
 .fut-face { position: absolute; left: -35.4%; bottom: 0; width: 170.8%; max-width: none; height: 100%; object-fit: contain; object-position: bottom; --fade: linear-gradient(180deg, #000 65%, transparent 100%); -webkit-mask-image: var(--fade); mask-image: var(--fade); }
@@ -540,10 +546,11 @@ ol.group.rk-list > .pl + .pl::before { left: 84px; }
 .fut-ovr { margin-bottom: 1.2cqw; font-size: 14.5cqw; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .fut-ovr:empty { display: none; }
 .fut-pos { font-size: max(12px, 6.5cqw); }
-.fut-name { position: absolute; left: 16%; right: 16%; top: 69.8%; text-align: center; font-size: max(13px, 7.4cqw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px rgb(0 0 0 / 0.75); }
-.fut-badges { position: absolute; left: 0; right: 0; bottom: 2.5%; display: flex; justify-content: center; align-items: center; gap: 6.5cqw; }
-.fut-flag { width: 14.9cqw; }
-.fut-logo { width: 14.9cqw; height: 14.9cqw; object-fit: contain; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
+/* --n : longueur du nom. Un nom long rétrécit au lieu d'être coupé. */
+.fut-name { position: absolute; left: 16%; right: 16%; top: 73.5%; padding-bottom: 0.15em; text-align: center; font-size: max(13px, min(8.1cqw, calc(106cqw / var(--n, 12)))); line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px rgb(0 0 0 / 0.5); }
+.fut-badges { position: absolute; left: 0; right: 0; bottom: 2.4%; display: flex; justify-content: center; align-items: center; gap: 6.5cqw; }
+.fut-flag { width: 12.6cqw; }
+.fut-logo { width: 12.6cqw; height: 12.6cqw; object-fit: contain; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
 .fut-face.is-empty { left: 0; width: 100%; }
 .fut-face.is-empty svg { position: absolute; left: 0; bottom: 0; width: 100%; fill: #c7c7cc; }
 .fut-crest { position: absolute; left: 21%; top: 24%; width: 58%; aspect-ratio: 1; object-fit: contain; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
