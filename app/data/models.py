@@ -287,6 +287,7 @@ class RankingRow(BaseModel):
 class PositionRanking(BaseModel):
     key: str  # « QB », « EDGE »…
     score: Literal["qb", "offense", "defense", "kicker"]
+    min_games: int  # matchs joués au minimum à ce poste
     rows: list[RankingRow] = []
 
 

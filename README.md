@@ -368,6 +368,7 @@ Réglages : section `[rankings]` de [`app/data/key_players.toml`](app/data/key_p
 - **Joueurs classés** : les 50 premiers du poste (`top`), toutes équipes confondues, blessés compris. Une équipe peut donc placer plusieurs joueurs. Le top 50 est recalculé pour chaque stat choisie.
 - **Équipe** : l'équipe actuelle du joueur (dernière photo des rosters), avec les stats de toute sa saison. En 2026, Kirk Cousins compte pour MIN, plus pour LV. Un joueur sans équipe garde la dernière pour laquelle il a joué.
 - **Score** : celui de la catégorie (score QB, offensif, défensif ou barème kicker du MVP), additionné sur toute la saison, puis divisé par les matchs joués. Sous `min_games` matchs (4), un joueur n'apparaît que si le poste n'a pas 50 joueurs au-dessus (QB, kickers), grisé en fin de classement.
+- **Cornerbacks** : un plaquage y vaut 0,5 point au lieu de 1. Un cornerback très visé plaque beaucoup, souvent après une passe réussie face à lui. Il faut aussi avoir joué la moitié des matchs (8 en Week 16), pour qu'un joueur vu 5 fois ne soit pas premier. Ces réglages (`weights` et `min_share`) valent pour la page Joueurs et l'équipe type. Le MVP et la page d'un match gardent le barème commun.
 - **Pourcentage de passes** : classé seulement à partir de 10 passes tentées par match.
 
 ## Comment est faite l'équipe type

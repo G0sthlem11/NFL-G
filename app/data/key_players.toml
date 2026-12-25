@@ -91,6 +91,12 @@ position_sources = ["pff_position", "ngs_position", "position", "snaps", "stats"
 # Postes : score utilisé (qb, offense, defense, kicker) et codes de position
 # qui y mènent, toutes sources confondues. Un joueur dont aucun code n'est
 # dans la liste (OL, P, LS, FB…) n'est pas classé. L'ordre ici est celui du sélecteur.
+# Réglages facultatifs, propres à un poste :
+#   weights : pondérations qui remplacent celles de la catégorie. Un cornerback
+#     très visé plaque beaucoup, souvent après une passe réussie face à lui :
+#     ses plaquages comptent moitié moins.
+#   min_share : part des matchs à avoir joués (au moins min_games).
+# Le MVP et la page d'un match gardent les pondérations communes.
 [rankings.groups]
 QB   = { score = "qb",      codes = ["QB"] }
 RB   = { score = "offense", codes = ["RB", "HB"] }
@@ -99,6 +105,6 @@ TE   = { score = "offense", codes = ["TE"] }
 EDGE = { score = "defense", codes = ["ED", "EDGE", "DE", "OLB"] }
 DT   = { score = "defense", codes = ["DI", "DT", "NT", "DL", "INTERIOR_LINE"] }
 LB   = { score = "defense", codes = ["LB", "ILB", "MLB"] }
-CB   = { score = "defense", codes = ["CB", "SLOT_CB", "DB"] }
+CB   = { score = "defense", codes = ["CB", "SLOT_CB", "DB"], weights = { tackles = 0.5 }, min_share = 0.5 }
 S    = { score = "defense", codes = ["S", "FS", "SS", "SAF", "SAFETY", "HIGH_SAFETY"] }
 K    = { score = "kicker",  codes = ["K", "PK", "FK"] }

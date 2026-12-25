@@ -116,3 +116,24 @@ def test_kicker_by_games_played_and_kicker_score():
     assert ids(r["K"]) == ["K1", "K2"] and row.games == 4 and row.snaps is None
     assert row.score_avg == 7.0  # 3 × 2 FG + 1 XP
     assert (row.totals.fg_made, row.totals.fg_att, row.totals.fg_long, row.totals.pat_made) == (8, 8, 48, 4)
+
+
+def test_cornerback_tackles_count_half():
+    # CB1 plaque beaucoup, CB2 défend des passes ; un safety garde le barème commun.
+    stats = [stat("CB1", "AAA", "CB", w, def_tackles_solo=8) for w in range(1, 5)]
+    stats += [stat("CB2", "BBB", "CB", w, def_tackles_solo=1, def_pass_defended=2) for w in range(1, 5)]
+    stats += [stat("S1", "AAA", "S", w, def_tackles_solo=8) for w in range(1, 5)]
+    r = rank(stats, [], [player("CB1", "CB"), player("CB2", "CB"), player("S1", "S")])
+    assert [(x.player_id, x.score_avg) for x in r["CB"].rows] == [("CB2", 6.5), ("CB1", 4.0)]
+    assert r["S"].rows[0].score_avg == 8.0
+
+
+def test_cornerback_needs_half_of_the_games():
+    # Après 11 matchs : 6 au minimum pour un cornerback, toujours 4 pour un safety.
+    stats = [stat("CB1", "AAA", "CB", w, def_pass_defended=1) for w in range(1, 12)]
+    stats += [stat("CB2", "BBB", "CB", w, def_pass_defended=4) for w in range(1, 6)]
+    stats += [stat("S1", "BBB", "S", w, def_pass_defended=1) for w in range(1, 6)]
+    r = rank(stats, [], [player("CB1", "CB"), player("CB2", "CB"), player("S1", "S")])
+    assert (r["CB"].min_games, r["S"].min_games) == (6, 4)
+    assert [(x.player_id, x.eligible) for x in r["CB"].rows] == [("CB1", True), ("CB2", False)]
+    assert r["S"].rows[0].eligible

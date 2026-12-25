@@ -1495,7 +1495,7 @@ function rkTable(pos) {
           </tr>
         </thead>
         <tbody>${rows.map((r) => `
-          <tr data-href="${rkHref(r)}"${r.eligible ? "" : ` class="is-low" title="Moins de ${state.rk.data.min_games} matchs joués"`}>
+          <tr data-href="${rkHref(r)}"${r.eligible ? "" : ` class="is-low" title="Moins de ${pos.min_games} matchs joués"`}>
             <td class="rk-rank">${r.rk}</td>
             <th scope="row" class="rk-who"><span class="t-player">${headshot(r)}<a href="${rkHref(r)}">${esc(r.name)}</a></span></th>
             <td class="is-left">${teamBadge(r.team, { size: 22 })}</td>
@@ -1521,7 +1521,7 @@ function rkBody(pos) {
       <button type="button" class="text-btn" data-table>${table ? "Vue simple" : "Détails"}</button>
     </div>
     ${table ? rkTable(pos) : rkSimple(pos)}
-    <p class="note">Équipe actuelle de chaque joueur. Les stats couvrent toute la saison, y compris avec une autre équipe. Sous ${state.rk.data.min_games} matchs joués, un joueur est grisé ou absent.${rkMetric(pos).c?.type === "pct" ? ` Pourcentage classé à partir de ${MIN_ATTEMPTS} passes tentées par match.` : ""}</p>`;
+    <p class="note">Équipe actuelle de chaque joueur. Les stats couvrent toute la saison, y compris avec une autre équipe. Sous ${pos.min_games} matchs joués, un joueur est grisé ou absent.${rkMetric(pos).c?.type === "pct" ? ` Pourcentage classé à partir de ${MIN_ATTEMPTS} passes tentées par match.` : ""}</p>`;
 }
 
 const rkStrip = (data, current) => `

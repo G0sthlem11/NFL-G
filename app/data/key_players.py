@@ -120,7 +120,7 @@ DEFAULTS = {
             "EDGE": {"score": "defense", "codes": ["ED", "EDGE", "DE", "OLB"]},
             "DT": {"score": "defense", "codes": ["DI", "DT", "NT", "DL", "INTERIOR_LINE"]},
             "LB": {"score": "defense", "codes": ["LB", "ILB", "MLB"]},
-            "CB": {"score": "defense", "codes": ["CB", "SLOT_CB", "DB"]},
+            "CB": {"score": "defense", "codes": ["CB", "SLOT_CB", "DB"], "weights": {"tackles": 0.5}, "min_share": 0.5},
             "S": {"score": "defense", "codes": ["S", "FS", "SS", "SAF", "SAFETY", "HIGH_SAFETY"]},
             "K": {"score": "kicker", "codes": ["K", "PK", "FK"]},
         },
