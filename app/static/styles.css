@@ -14,6 +14,11 @@
   --press: rgb(0 0 0 / 0.06);
   --accent: #a84a22;
   --on-accent: #ffffff;
+  --win: #1b7a35;            /* résultats : victoire, défaite */
+  --loss: #c4261d;
+  --gold: #b07d00;           /* podium */
+  --silver: #6c717a;
+  --bronze: #9c5a26;
   --glass: rgb(242 242 247 / 0.78);
   --scrim: rgb(0 0 0 / 0.36);
   --sheet: #ffffff;
@@ -42,6 +47,11 @@
     --press: rgb(255 255 255 / 0.09);
     --accent: #ff8f5c;
     --on-accent: #1c1c1e;
+    --win: #4cd471;
+    --loss: #ff7066;
+    --gold: #ffce4a;
+    --silver: #c8ccd4;
+    --bronze: #e39a62;
     --glass: rgb(18 18 20 / 0.76);
     --scrim: rgb(0 0 0 / 0.6);
     --sheet: #1c1c1e;
@@ -215,7 +225,9 @@ main { max-width: calc(var(--max) + 2 * var(--gutter)); min-height: 70vh; margin
 
 .strip { display: flex; gap: 6px; margin: 16px calc(-1 * var(--gutter)) 0; padding: 0 var(--gutter); overflow-x: auto; scrollbar-width: none; }
 .pill { flex: none; display: grid; place-items: center; min-width: 44px; min-height: 40px; padding: 0 10px; border-radius: 999px; font-size: 0.9375rem; font-weight: 600; color: var(--text-2); }
-a.pill:hover { background: var(--press); }
+/* Survol à la souris seulement : au doigt, il resterait collé après l'appui.
+   Jamais sur la pastille choisie, qui garde l'accent. */
+@media (hover: hover) { a.pill:not([aria-current]):hover { background: var(--press); } }
 .pill[aria-current] { background: var(--accent); color: var(--on-accent); }
 .strip-gap { flex: 0 0 8px; }
 
@@ -342,6 +354,7 @@ a.pill:hover { background: var(--press); }
 .mvp-tag { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.75rem; font-weight: 700; vertical-align: 1px; }
 .mvp { padding: 16px; }
 .mvp-id { display: flex; align-items: center; gap: 16px; }
+.mvp .fut { flex: none; width: 168px; margin: 0 -12px; }
 .mvp-name { font-size: 1.375rem; line-height: 1.2; font-weight: 700; letter-spacing: -0.015em; }
 .mvp .pl-meta { margin-top: 4px; }
 .mvp .stat-cells { gap: 10px 22px; margin-top: 14px; }
@@ -406,42 +419,42 @@ a.pill:hover { background: var(--press); }
 /* --- Onglet Équipes ------------------------------------------------------------ */
 .conf-switch { margin-top: 12px; }
 .conf .section-h { display: none; }
+.standings th:first-child { width: 100%; }
+.standings td { min-width: 68px; }
 .st-team { display: flex; align-items: center; gap: 10px; min-height: 28px; }
-.team-row { align-items: center; }
-.team-row .pl-main { flex: 1; }
-ul.group > .team-row + .team-row::before { left: 64px; }
-.team-rec { font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (max-width: 799px) {
   .confs[data-conf="AFC"] [data-c="NFC"], .confs[data-conf="NFC"] [data-c="AFC"] { display: none; }
-  .cols-btn { margin: 4px 0 -20px 4px; }
-  .standings :is(th, td) { padding-left: 4px; padding-right: 6px; }
-  .standings { table-layout: fixed; }
-  .standings th:first-child { width: 43%; overflow: hidden; }
-  .standings .opt { display: none; }
-  /* Toutes les colonnes : le tableau défile, l'équipe reste en place. */
-  .is-all .standings { table-layout: auto; }
-  .is-all .standings .opt { display: table-cell; }
-  .is-all .standings th:first-child { width: auto; overflow: visible; }
-  .is-all .standings :is(th, td) { padding-left: 10px; padding-right: 10px; }
-  .is-all .standings :is(th, td):first-child { padding-left: 16px; }
 }
 @media (min-width: 800px) {
-  .conf-switch, .cols-btn { display: none; }
+  .conf-switch { display: none; }
   .conf { margin-top: 32px; }
   .conf .section-h { display: block; padding: 0 16px; }
-  .conf .section-h + .conf-grid .group-label { margin-top: 16px; }
-  .standings { table-layout: fixed; }
-  .standings th:first-child { width: 230px; }
-  .is-teams .conf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0 16px; }
+  .conf .section-h + .divisions .group-label { margin-top: 16px; }
+  .divisions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 16px; }
+}
+/* Quatre divisions de front : cellules resserrées pour « Commanders 6-7-1 −162 ». */
+@media (min-width: 1080px) {
+  .divisions { grid-template-columns: repeat(4, 1fr); }
+  .standings td, .standings thead th { min-width: 0; padding-left: 4px; padding-right: 6px; }
+  .standings :is(th, td):last-child { padding-right: 14px; }
+  .standings th:first-child { padding-left: 14px; padding-right: 0; }
 }
 
 /* --- Colonne de gauche fixe quand un tableau défile --------------------------- */
-.rk-who, .standings :is(th, td):first-child, .game-log :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+.gl-res.is-V { color: var(--win); }
+.gl-res.is-D { color: var(--loss); }
+.rk-who, .game-log :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
 
 /* --- En-tête d'un joueur ou d'une équipe ---------------------------------------- */
 .player-head { display: flex; align-items: center; gap: 16px; padding: 8px 0 4px; }
 .player-head > div { min-width: 0; }
+.player-head .fut { flex: none; width: 200px; }
 .player-name { font-size: 1.75rem; }
+@media (max-width: 799px) {
+  .has-card { flex-direction: column; gap: 8px; text-align: center; }
+  .has-card .fut { width: 240px; }
+  .has-card .player-meta { justify-content: center; }
+}
 .player-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 4px; color: var(--text-2); font-weight: 500; }
 .player-meta a { display: inline-flex; align-items: center; min-height: 32px; color: var(--text); }
 .totals { display: grid; }
@@ -456,7 +469,7 @@ ul.group > .team-row + .team-row::before { left: 64px; }
 .gl-week { min-width: 30px; }
 .gl-ha { min-width: 18px; font-weight: 500; color: var(--text-2); }
 .gl-res b { display: inline-block; min-width: 14px; font-weight: 700; }
-.gl-res.is-D, .gl-res.is-N { color: var(--text-2); }
+.gl-res.is-N { color: var(--text-2); }
 
 /* --- Onglet Joueurs ------------------------------------------------------------- */
 .rk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; }
@@ -466,33 +479,24 @@ ul.group > .team-row + .team-row::before { left: 64px; }
 .rk-metric-t .icon { flex: none; width: 20px; height: 20px; color: var(--accent); }
 .rk-metric-s { font-size: 0.8125rem; color: var(--text-2); }
 .rk-head .text-btn { flex: none; }
-/* Podium : lu dans l'ordre 1, 2, 3, affiché 2, 1, 3. */
-.podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 8px; margin-bottom: 12px; }
-.podium .p1 { order: 2; } .podium .p2 { order: 1; } .podium .p3 { order: 3; }
-.podium a { display: flex; flex-direction: column; align-items: center; padding: 12px 6px 14px; border-radius: var(--r-group); background: var(--surface); text-align: center; transition: background-color 0.25s, transform 0.3s var(--ease); }
-.podium .p1 a { padding: 18px 6px 24px; }
-.podium a.is-pressed { background: var(--press); transition-duration: 0.05s; }
-.pod-rank { margin-bottom: 6px; font-size: 0.8125rem; font-weight: 600; color: var(--text-2); }
-.podium .p1 .pod-rank { color: var(--accent); }
-.podium .headshot { width: 64px; height: 64px; }
-.podium .p1 .headshot { width: 76px; height: 76px; }
-.pod-name { display: grid; align-content: start; min-height: 2.5em; margin-top: 8px; line-height: 1.25; font-size: 0.9375rem; overflow-wrap: anywhere; }
-.pod-name span { font-size: 0.8125rem; color: var(--text-2); }
-.pod-name b { font-weight: 650; }
+/* Podium : le premier en haut sur mobile ; 2, 1, 3 côte à côte sur bureau. */
+.podium { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-items: center; align-items: end; gap: 8px; margin-bottom: 16px; }
+.podium li { width: 100%; }
+.podium .p1 { grid-column: 1 / -1; max-width: 236px; --metal: var(--gold); } .podium .p2 { --metal: var(--silver); } .podium .p3 { --metal: var(--bronze); }
+.podium a { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.podium .fut-bg { border: 3px solid var(--metal); }
+.pod-rank { margin-bottom: 4px; font-size: 1.125rem; font-weight: 700; line-height: 1.25; color: var(--metal); }
+.crown { display: block; width: 36px; height: 27px; fill: currentColor; }
 .pod-value { margin: 4px 0; font-size: 1.375rem; font-weight: 700; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
 .podium .p1 .pod-value { font-size: 1.625rem; }
-.podium .team-badge { font-size: 0.8125rem; color: var(--text-2); }
-.rk-pl { align-items: center; }
-.rk-n { flex: none; width: 22px; text-align: center; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.rk-pl .pl-main { flex: 1; }
+.rk-n { font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .rk-value { flex: none; font-size: 1.1875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-ol.group > .rk-pl + .rk-pl::before { left: 106px; }
 .sheet .options { margin-top: 12px; }
 .is-low { color: var(--text-2); }
 .is-low .headshot { opacity: 0.55; }
 .rankings .rk-rank { width: 48px; color: var(--text-2); }
 .rk-sort { min-height: 32px; border-radius: 6px; font-weight: inherit; }
-.rk-sort:hover, [aria-sort] .rk-sort { color: var(--text); }
+[aria-sort] .rk-sort { color: var(--text); }
 [aria-sort] .rk-sort { font-weight: 700; }
 [aria-sort="ascending"] .rk-sort::after { content: " ↑"; }
 [aria-sort="descending"] .rk-sort::after { content: " ↓"; }
@@ -506,13 +510,78 @@ ol.group > .rk-pl + .rk-pl::before { left: 106px; }
 .option[aria-current] { color: var(--accent); font-weight: 650; }
 
 /* --- Effectif d'une équipe -------------------------------------------------------- */
+/* Équipe type : les cartes en formation, puis la liste avec les stats. */
+.best-switch { margin-top: 12px; max-width: 420px; }
+.best-head { margin: 12px 0; }
+.best-unit .section-h { display: none; }
+/* Carte joueur « Ultimate Team ». Exception voulue aux règles de design : dégradé
+   et couleur d'équipe en fond. Toutes les tailles sont en cqw : la carte garde
+   ses proportions à n'importe quelle largeur. */
+.fut { container-type: inline-size; position: relative; display: block; width: 100%; max-width: 336px; color: #fff; text-decoration: none; --team-card: #3a3a3c; }
+.fut-in { position: relative; aspect-ratio: 336 / 300; }
+/* Fond : noir en haut, couleur d'équipe « boostée » en bas. */
+.fut-bg { position: absolute; inset: 0 14.3%; overflow: hidden; border-radius: 11.9cqw; border: 1px solid color-mix(in oklab, var(--team-card) 55%, #d070d0); background: linear-gradient(180deg, #1a1a1a 12%, var(--team-card) 100%); }
+@supports (color: oklch(from red l c h)) {
+  .fut-bg { background: linear-gradient(180deg, #1a1a1a 12%, oklch(from var(--team-card) clamp(0.38, calc(l * 1.25), 0.68) calc(c * 1.35) h) 100%); }
+}
+/* Portrait : tête au-dessus du nom. Il reste dans la carte, coupé à ses bords
+   arrondis, et s'efface vers le bas. */
+.fut-face { position: absolute; left: -35.4%; bottom: 0; width: 170.8%; max-width: none; height: 100%; object-fit: contain; object-position: bottom; --fade: linear-gradient(180deg, #000 65%, transparent 100%); -webkit-mask-image: var(--fade); mask-image: var(--fade); }
+.fut-top { position: absolute; left: 19.5%; top: 2.2%; display: grid; justify-items: center; line-height: 1.1; }
+.fut-ovr { margin-bottom: 1.2cqw; font-size: 14.5cqw; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.fut-ovr:empty { display: none; }
+.fut-pos { font-size: max(12px, 6.5cqw); }
+.fut-name { position: absolute; left: 16%; right: 16%; top: 69.8%; text-align: center; font-size: max(13px, 7.4cqw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px rgb(0 0 0 / 0.75); }
+.fut-badges { position: absolute; left: 0; right: 0; bottom: 2.5%; display: flex; justify-content: center; align-items: center; gap: 6.5cqw; }
+.fut-flag { width: 14.9cqw; }
+.fut-logo { width: 14.9cqw; height: 14.9cqw; object-fit: contain; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
+.fut-face.is-empty { left: 0; width: 100%; }
+.fut-face.is-empty svg { position: absolute; left: 0; bottom: 0; width: 100%; fill: #c7c7cc; }
+a.fut, .podium .fut, a .fut { transition: transform 0.3s var(--ease); }
+a.fut.is-pressed, a.is-pressed .fut { transform: scale(0.97); transition-duration: 0.08s; }
+.fut-cell { width: 100%; max-width: 220px; min-width: 0; }
+/* Sous la carte : la valeur ou les infos, alignées sur le fond de la carte. */
+.fut-sub { display: flex; align-items: baseline; justify-content: center; gap: 8px; padding: 6px 0 10px; font-size: 0.8125rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.fut-sub .rk-value { color: var(--text); }
+.is-low .fut-sub .rk-value { color: var(--text-2); }
+.rt-sub { display: grid; justify-items: center; gap: 2px; text-align: center; }
+.rt-sub > * { max-width: 100%; }
+.fut-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); justify-items: center; list-style: none; padding: 0; }
+
+/* Cartes noir et or, identiques en clair et en sombre : seul endroit du site
+   avec un dégradé. Le contour est le fond doré qui dépasse de .card-in. */
+.cards { margin: 12px 0 20px; }
+.card-track { --card: min(250px, 72vw); --out: var(--gutter); display: flex; gap: 12px; margin: 0 calc(-1 * var(--out)); padding: 0 calc(50% + var(--out) - var(--card) / 2); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.card-track::-webkit-scrollbar { display: none; }
+.card-track > li { flex: 0 0 var(--card); scroll-snap-align: center; scroll-snap-stop: always; }
+.card, .card-in { clip-path: polygon(0 5%, 12% 4%, 50% 0, 88% 4%, 100% 5%, 100% 90%, 50% 100%, 0 90%); }
+.card { display: block; padding: 3px; background: linear-gradient(160deg, #f6d987, #a87a22 45%, #f0cf78); color: #f7e7b8; transition: transform 0.3s var(--ease); }
+.card.is-pressed { transform: scale(0.97); transition-duration: 0.08s; }
+.card-in { display: flex; flex-direction: column; aspect-ratio: 5 / 7; background: radial-gradient(circle at 50% 45%, #6b5320, #2b220e 62%, #17130a); }
+.card-top { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 22px 16px 0; }
+.card-id { display: flex; align-items: baseline; gap: 8px; }
+.card-note { font-size: 2.5rem; font-weight: 800; line-height: 1; letter-spacing: -0.03em; }
+.card-slot { font-size: 1.0625rem; font-weight: 700; }
+.card-logo { display: grid; place-items: center; padding: 5px; border-radius: 50%; background: #ffffff; }
+.card-photo { flex: 1; min-height: 0; display: block; width: 100%; object-fit: cover; object-position: 50% 0; }
+.card-photo svg { display: block; width: 100%; height: 100%; fill: currentColor; opacity: 0.3; }
+.card-team { display: grid; place-items: center; }
+.card-team .card-logo { padding: 20px; }
+.card-name { display: grid; place-items: center; min-height: 76px; padding: 4px 16px 26px; font-size: 1.1875rem; font-weight: 700; line-height: 1.15; text-align: center; text-wrap: balance; color: #ffffff; }
+.card-nav { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 12px; }
+.card-nav .round-btn:disabled { opacity: 0.35; }
+.card-count { min-width: 56px; text-align: center; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+@media (max-width: 799px) {
+  .best[data-show-unit="offense"] .best-unit[data-unit="defense"], .best[data-show-unit="defense"] .best-unit[data-unit="offense"] { display: none; }
+}
+@media (min-width: 800px) {
+  .best-side { display: none; }
+  .best-units { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+  .best-unit .section-h { display: block; padding: 0 16px; }
+  .card-track { --card: 270px; --out: 0px; }
+}
 .rt-switch { margin-top: 12px; max-width: 520px; }
 .rt-switch .seg > :not(.seg-thumb) { padding: 0 4px; }
-.rt-pl .pl-main { flex: 1; }
-.rt-pl .pl-name { display: flex; justify-content: space-between; gap: 12px; }
-.rt-pos { flex: none; font-weight: 600; color: var(--text-2); }
-.rt-origin { justify-content: space-between; }
-.rt-origin > span:last-child { flex: none; }
 .college-badge { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; vertical-align: middle; }
 .college-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .roster { table-layout: fixed; }
@@ -521,7 +590,10 @@ ol.group > .rk-pl + .rk-pl::before { left: 106px; }
 @media (max-width: 799px) { .only-d { display: none !important; } }
 @media (min-width: 800px) {
   .only-m { display: none !important; }
-  .podium { gap: 16px; margin-bottom: 16px; }
+  .podium { grid-template-columns: repeat(3, minmax(0, 200px)); justify-content: center; gap: 24px; margin-bottom: 24px; }
+  .podium .p1 { grid-column: auto; order: 2; max-width: none; } .podium .p2 { order: 1; } .podium .p3 { order: 3; }
+  .podium .p1 a { padding-bottom: 28px; }
+  .fut-grid { gap: 16px; }
   .player-head { gap: 24px; padding: 24px 0 8px; }
   .player-name { font-size: 2.125rem; }
   .totals { grid-auto-flow: column; grid-auto-columns: auto; justify-content: start; }
