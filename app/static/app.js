@@ -1393,19 +1393,26 @@ function rkSimple(pos) {
   const m = rkMetric(pos);
   const rows = rkRanked(pos, m.c ? { key: m.key, desc: true } : RK_BY_SCORE);
   const top = rows.slice(0, 3).every((r) => r.eligible) && rows.length > 3 ? rows.slice(0, 3) : [];
-  const card = (r, href) => futCard(r, { rating: rating(r), position: pos.key, href });
   return `
     ${top.length ? `<ol class="podium">${top.map((r, i) => `
       <li class="p${i + 1}"><a href="${rkHref(r)}">
         <span class="pod-rank">${i ? `${i + 1}e` : `${CROWN}<span class="visually-hidden">1er</span>`}</span>
-        ${card(r)}
+        ${futCard(r, { rating: rating(r), position: pos.key })}
         <span class="pod-value">${rkValue(m, r)}</span>
       </a></li>`).join("")}</ol>` : ""}
-    <ol class="fut-grid" start="${top.length + 1}">${rows.slice(top.length).map((r, i) => `
-      <li class="fut-cell${r.eligible ? "" : " is-low"}">
-        ${card(r, rkHref(r))}
-        <p class="fut-sub"><span class="rk-n">${top.length + i + 1}</span><b class="rk-value">${rkValue(m, r)}</b>${r.eligible ? "" : `<span>${r.games} match${r.games > 1 ? "s" : ""}</span>`}</p>
-      </li>`).join("")}</ol>`;
+    <ol class="group rk-list" start="${top.length + 1}">${rows.slice(top.length).map((r, i) => {
+      const note = rating(r);
+      return `
+      <li class="pl${r.eligible ? "" : " is-low"}">
+        <span class="rk-n">${top.length + i + 1}</span>
+        ${headshot(r)}
+        <div class="pl-main">
+          <p class="pl-name"><a class="player-link" href="${rkHref(r)}">${esc(r.name)}</a></p>
+          <p class="pl-meta">${teamBadge(r.team, { size: 18 })}${note === null ? "" : `<span>Madden ${note}</span>`}${r.eligible ? "" : `<span>${r.games} match${r.games > 1 ? "s" : ""}</span>`}</p>
+        </div>
+        <b class="rk-value">${rkValue(m, r)}</b>
+      </li>`;
+    }).join("")}</ol>`;
 }
 
 function rkTable(pos) {
