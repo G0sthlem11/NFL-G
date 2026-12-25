@@ -84,10 +84,12 @@ def test_game_with_missing_data_does_not_fail(client):
     k = d["key_players"]
     assert (k["away"]["team"], k["home"]["team"]) == ("AAA", "BBB")
     assert [q["name"] for q in k["away"]["quarterbacks"]] == ["Alpha Passeur"]
-    assert k["away"]["quarterbacks"][0]["passing_tds"] is None
-    assert k["home"] == {"team": "BBB", "quarterbacks": [], "offense": [], "defense": [], "kickers": []}
+    assert "passing_tds" not in k["away"]["quarterbacks"][0]  # champ vide : pas envoyé
+    assert k["home"] == {"team": "BBB", "quarterbacks": [], "offense": [], "offensive_line": [],
+                         "defense": [], "kickers": []}
     # Pas de pfr_def dans cette mini-saison : score défensif sans pressions.
-    assert k["pressures_available"] is False and k["weights"]["defense"]["top"] == 3
+    assert k["pressures_available"] is False and k["weights"]["defense"]["tackles"] == 1
+    assert k["snaps_available"] is False
     assert client.get("/api/games/inconnu").status_code == 404
 
 

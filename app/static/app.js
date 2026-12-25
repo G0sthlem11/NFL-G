@@ -1,7 +1,11 @@
 // NFL Gameday — front vanilla, routage par hash.
-//   #/            -> semaine courante
-//   #/week/8      -> page semaine
-//   #/game/<id>   -> page match (jalon 4)
+//   #/                 semaine courante
+//   #/week/8           semaine
+//   #/game/<id>        match
+//   #/standings        équipes : classement
+//   #/rosters          équipes : effectifs, puis #/roster/HOU
+//   #/rankings/WR      joueurs par poste
+//   #/player/<id>      joueur
 "use strict";
 
 const TZ = "Europe/Paris";
@@ -58,6 +62,22 @@ async function api(path, options) {
   return res.json();
 }
 
+// Réponses gardées 5 minutes : revenir en arrière ou glisser vers la semaine
+// voisine n'attend pas le réseau.
+const CACHE_MS = 5 * 60 * 1000;
+const cache = new Map(); // chemin -> { at, promise, data }
+
+function load(path) {
+  const hit = cache.get(path);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.promise;
+  const entry = { at: Date.now(), data: undefined };
+  entry.promise = api(path).then((d) => { entry.data = d; return d; });
+  entry.promise.catch(() => { if (cache.get(path) === entry) cache.delete(path); });
+  cache.set(path, entry);
+  return entry.promise;
+}
+const loaded = (path) => cache.get(path)?.data;
+
 function relativeTime(date) {
   const minutes = Math.round((date - Date.now()) / 60000);
   if (Math.abs(minutes) < 60) return rtf.format(minutes, "minute");
@@ -73,13 +93,11 @@ function weekLabel(week) {
   return p ? p.label : `Week ${week}`;
 }
 
-// Animations (anim.js, avec Motion) : facultatives, l'app marche sans.
-const anim = window.GamedayAnim || { leave: async () => {}, enter: () => {}, show: () => {} };
+// Mouvements et gestes (anim.js).
+const anim = window.GamedayAnim;
 
-// « Chargement… » différé. L'ancien contenu (masqué par le fondu de sortie)
-// garde sa place tant que les données arrivent vite. Le remplacer tout de suite
-// par une ligne de texte faisait s'effondrer la hauteur de la page le temps
-// d'une image : la barre de défilement disparaissait et l'en-tête sautait.
+// « Chargement… » différé : l'ancienne page reste affichée tant que les
+// données arrivent vite.
 let loadingTimer = 0;
 function loadingLater(target = view) {
   clearTimeout(loadingTimer);
@@ -87,16 +105,27 @@ function loadingLater(target = view) {
   loadingTimer = setTimeout(() => {
     if (seq !== state.routeSeq) return;
     target.innerHTML = `<p class="state-msg">Chargement…</p>`;
-    anim.show(target);
   }, 300);
 }
 
-// Rendu final d'une page (ou d'une erreur) dans target (la vue entière, ou
-// seulement la liste des matchs d'une semaine) : contenu puis animation d'entrée.
-function paint(html, target = view) {
+// Rendu final dans target : la page entière (avec barre, défilement et
+// mouvement d'entrée), ou seulement une partie (liste des matchs, tableau).
+function paint(html, target = view, { animate = true } = {}) {
   clearTimeout(loadingTimer);
-  target.innerHTML = html;
-  anim.enter(target);
+  if (target !== view) {
+    target.innerHTML = html;
+    if (animate) anim.enter(target, 0);
+    settled();
+    return;
+  }
+  const { dir } = nav;
+  const leave = dir < 0 ? anim.detach(view) : null;
+  view.innerHTML = html;
+  renderBar();
+  settled();
+  anim.enter(view, dir);
+  leave?.();
+  if (dir) view.focus({ preventScroll: true });
 }
 
 function setMessage(text, isError = false) {
@@ -105,15 +134,224 @@ function setMessage(text, isError = false) {
   else view.innerHTML = html;
 }
 
-function setNav(name) {
-  document.querySelectorAll("[data-nav]").forEach((a) => {
-    if (a.dataset.nav === name) a.setAttribute("aria-current", "page");
+// --- Navigation -------------------------------------------------------
+// Trois onglets. Chaque entrée de l'historique porte son rang (idx) ; stack
+// garde pour chacune l'adresse, le titre et la position de défilement.
+//   - ouvrir un détail ajoute une étape ;
+//   - changer de semaine, de poste ou de vue la remplace ;
+//   - Matchs est la racine : depuis un autre onglet, le retour y ramène ;
+//   - une feuille ouverte est une étape : le retour la ferme.
+const NAV_KEY = "gameday.nav";
+const nav = { idx: 0, stack: [], dir: 0, restore: 0, busy: false, sheet: null, after: null };
+
+const currentHash = () => location.hash || "#/";
+const isWeekHash = (h) => /^#\/(week\/\d+)?$/.test(h || "#/");
+function tabOf(h) {
+  if (/^#\/(standings|rosters?)(\/|$)/.test(h)) return "teams";
+  if (/^#\/rankings(\/|$)/.test(h)) return "players";
+  return isWeekHash(h) ? "week" : null;
+}
+const isRoot = (h) => tabOf(h) !== null && !/^#\/roster\//.test(h);
+
+// Onglet affiché : celui de la page racine d'où l'on vient.
+function activeTab() {
+  for (let i = nav.idx; i >= 0; i--) {
+    const t = nav.stack[i] && tabOf(nav.stack[i].hash);
+    if (t) return t;
+  }
+  return /^#\/player\//.test(currentHash()) ? "players" : "week";
+}
+
+function setNav() {
+  const tab = activeTab();
+  document.querySelectorAll("[data-tab]").forEach((a) => {
+    if (a.dataset.tab === tab) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
 }
 
-// --- En-tête ----------------------------------------------------------
-function renderMasthead() {
+function saveNav() {
+  try { sessionStorage.setItem(NAV_KEY, JSON.stringify(nav.stack)); } catch { /* stockage indisponible */ }
+}
+
+function go(hash, { replace = false, dir = replace ? 0 : 1, keepScroll = false, quiet = false } = {}) {
+  if (!replace) nav.idx += 1;
+  nav.stack.length = nav.idx;
+  const y = replace && keepScroll ? window.scrollY : 0;
+  nav.stack[nav.idx] = { hash, y };
+  history[replace ? "replaceState" : "pushState"]({ idx: nav.idx }, "", hash);
+  saveNav();
+  nav.dir = dir;
+  nav.restore = keepScroll ? null : 0;
+  return route(quiet);
+}
+
+// Recule de n étapes, puis exécute after (sans afficher la page traversée).
+function backThen(n, after) {
+  nav.after = after;
+  history.go(-n);
+}
+
+const toTop = () => window.scrollTo({ top: 0, behavior: anim.reduced() ? "auto" : "smooth" });
+
+function goTab(tab, hash) {
+  const here = currentHash();
+  if (isRoot(here) && tabOf(here) === tab) {
+    // Onglet déjà affiché : semaine courante, puis haut de page.
+    const cur = `#/week/${state.meta?.current_week}`;
+    if (tab === "week" && here !== "#/" && here !== cur) go("#/", { replace: true });
+    else toTop();
+    return;
+  }
+  const base = tab !== "week" && isWeekHash(nav.stack[0]?.hash) ? 1 : 0;
+  const root = nav.stack[base];
+  const sameTab = root && nav.idx > base && tabOf(root.hash) === tab && isRoot(root.hash);
+  if (sameTab) history.go(base - nav.idx);
+  else if (nav.idx > base) backThen(nav.idx - base, () => go(hash, { replace: true }));
+  else go(hash, { replace: nav.idx === base, dir: 0 });
+}
+
+function goBack(fallback) {
+  if (nav.idx > 0) history.back();
+  else go(fallback, { replace: true, dir: -1 });
+}
+
+window.addEventListener("popstate", (e) => {
+  const s = e.state;
+  const from = nav.stack[nav.idx]?.hash || "#/";
+  if (nav.sheet) { // retour avec une feuille ouverte : elle se ferme, la page reste
+    const sheet = nav.sheet;
+    nav.sheet = null;
+    sheet.dismiss();
+    if (s?.idx === nav.idx && !s.sheet) { runAfter(); return; }
+  }
+  if (nav.after) {
+    nav.idx = s?.idx ?? 0;
+    runAfter();
+    return;
+  }
+  if (typeof s?.idx !== "number") { // adresse saisie à la main
+    nav.idx += 1;
+    nav.stack.length = nav.idx;
+    nav.stack[nav.idx] = { hash: currentHash(), y: 0 };
+    history.replaceState({ idx: nav.idx }, "");
+    nav.dir = 0;
+    nav.restore = 0;
+    route();
+    return;
+  }
+  if (s.sheet) { history.back(); return; } // « avancer » vers une feuille refermée
+  if (s.idx === nav.idx) return;
+  const to = currentHash();
+  nav.dir = isRoot(from) && isRoot(to) ? 0 : s.idx < nav.idx ? -1 : 1;
+  nav.idx = s.idx;
+  nav.stack[nav.idx] ??= { hash: to, y: 0 };
+  nav.restore = nav.stack[nav.idx].y || 0;
+  route();
+});
+
+function runAfter() {
+  const f = nav.after;
+  nav.after = null;
+  f?.();
+}
+
+// Position de défilement de la page affichée, relevée au fil de l'eau.
+history.scrollRestoration = "manual";
+window.addEventListener("scroll", () => {
+  if (!nav.busy && nav.stack[nav.idx]) nav.stack[nav.idx].y = window.scrollY;
+}, { passive: true });
+window.addEventListener("pagehide", saveNav);
+
+// Page prête : position de défilement rétablie, puis relevée à nouveau.
+function settled() {
+  if (nav.restore !== null) window.scrollTo(0, nav.restore);
+  nav.busy = false;
+  nav.dir = 0;
+  nav.restore = null;
+}
+
+// Liens internes : un seul endroit décide s'ils ajoutent une étape.
+document.addEventListener("click", (e) => {
+  if (e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest('a[href^="#/"]');
+  if (!a) return;
+  e.preventDefault();
+  const to = a.getAttribute("href"), here = currentHash();
+  if (a.dataset.tab) { goTab(a.dataset.tab, to); return; }
+  if (a.hasAttribute("data-back")) { goBack(to); return; }
+  if (to === here) { toTop(); return; }
+  if (isWeekHash(to) && isWeekHash(here)) { goWeek(Number(to.split("/")[2])); return; }
+  const swap = isRoot(to) && isRoot(here) && tabOf(to) === tabOf(here);
+  go(to, { replace: swap, keepScroll: swap && /^#\/rankings/.test(to) });
+});
+
+// Retour visuel dès que le doigt se pose (et non au relâchement).
+let pressed = null;
+const unpress = () => { pressed?.classList.remove("is-pressed"); pressed = null; };
+document.addEventListener("pointerdown", (e) => {
+  unpress();
+  pressed = e.target.closest("a, button:not(:disabled), .pl, tr[data-href]");
+  pressed?.classList.add("is-pressed");
+}, { passive: true });
+["pointerup", "pointercancel", "dragstart"].forEach((t) => document.addEventListener(t, unpress, { passive: true }));
+
+function openSheet(title, html) {
+  history.pushState({ idx: nav.idx, sheet: true }, "");
+  const s = anim.sheet({
+    title, html,
+    onClosed: () => { if (nav.sheet === s) { nav.sheet = null; history.back(); } },
+  });
+  nav.sheet = s;
+  return s;
+}
+
+// Ferme la feuille, puis agit (l'historique doit d'abord revenir à la page).
+function closeSheetThen(f) {
+  if (!nav.sheet) { f(); return; }
+  nav.after = f;
+  history.back();
+}
+
+// --- Barre supérieure -------------------------------------------------
+// bar : titre réduit (html), affiché quand le grand titre est passé dessous,
+// et adresse de repli du bouton retour (détails seulement).
+let bar = {};
+const setBar = (b) => { bar = b; };
+const topbar = document.getElementById("topbar");
+const topbarTitle = document.getElementById("topbar-title");
+const backLink = document.getElementById("back");
+const BACK_ICON = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>`;
+let hero = null; // grand titre (ou tableau de score) de la page
+
+function renderBar() {
+  topbarTitle.innerHTML = bar.html || esc(bar.title || "");
+  if (nav.stack[nav.idx]) nav.stack[nav.idx].title = bar.title || "";
+  backLink.hidden = !bar.back;
+  topbar.classList.toggle("has-back", !!bar.back);
+  if (bar.back) {
+    const label = nav.stack[nav.idx - 1]?.title || bar.back.label;
+    backLink.href = bar.back.href;
+    backLink.innerHTML = `${BACK_ICON}<span>${esc(label)}</span>`;
+    backLink.setAttribute("aria-label", `Retour : ${label}`);
+  }
+  hero = view.querySelector("[data-hero], .page-title");
+  onScrollEdge();
+}
+
+// La barre prend sa matière dès que du contenu passe dessous, et son titre
+// quand le grand titre a disparu.
+function onScrollEdge() {
+  topbar.classList.toggle("is-scrolled", window.scrollY > 4);
+  const gone = !!hero?.isConnected && hero.getBoundingClientRect().bottom < topbar.offsetHeight + 8;
+  topbar.classList.toggle("is-compact", gone);
+}
+window.addEventListener("scroll", onScrollEdge, { passive: true });
+
+// --- Pied de page : données -------------------------------------------
+const fmtDataDate = new Intl.DateTimeFormat("fr-FR", { timeZone: TZ, day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+function renderDataInfo() {
   const m = state.meta;
   document.getElementById("season").textContent = m ? `Saison ${m.season}` : "";
   const updated = document.getElementById("updated");
@@ -133,22 +371,17 @@ function renderMasthead() {
   }
 }
 
-const fmtDataDate = new Intl.DateTimeFormat("fr-FR", { timeZone: TZ, day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 if (MODE === "static") {
-  document.getElementById("refresh").remove();
-  // Version en ligne (protégée par mot de passe) : lien discret de déconnexion.
-  const out = document.createElement("a");
-  out.href = "/logout";
-  out.className = "logout";
-  out.textContent = "Se déconnecter";
-  document.querySelector(".colophon p")?.append(" ", out);
+  // Version en ligne (protégée par mot de passe) : déconnexion à la place.
+  document.getElementById("refresh").outerHTML = `<a class="text-btn" href="/logout">Se déconnecter</a>`;
 }
 
 async function loadMeta() {
   const [meta, teams] = await Promise.all([api("/api/meta"), api("/api/teams")]);
+  cache.clear();
   state.meta = meta;
   state.teams = new Map(teams.map((t) => [t.abbr, t]));
-  renderMasthead();
+  renderDataInfo();
 }
 
 document.getElementById("refresh")?.addEventListener("click", async (e) => {
@@ -158,11 +391,12 @@ document.getElementById("refresh")?.addEventListener("click", async (e) => {
   try {
     await api("/api/refresh", { method: "POST" });
     await loadMeta();
+    nav.restore = window.scrollY;
     await route();
     btn.textContent = "Actualiser";
     btn.title = "Retélécharger les données nflverse";
   } catch (err) {
-    btn.textContent = "Échec — réessayer";
+    btn.textContent = "Échec, réessayer";
     btn.title = err.message;
     console.error(err);
   } finally {
@@ -170,31 +404,32 @@ document.getElementById("refresh")?.addEventListener("click", async (e) => {
   }
 });
 
-// --- Page semaine -----------------------------------------------------
-function weekStrip(current) {
-  const weeks = state.meta.weeks;
-  const known = new Set(weeks.map((w) => w.week));
-  const item = (w, short, title, cls) =>
-    known.has(w)
-      ? `<a href="#/week/${w}" class="${cls}" title="${esc(title)}"${w === current ? ' aria-current="page"' : ""}>${esc(short)}</a>`
-      : `<span class="is-empty" title="${esc(title)} — pas encore au calendrier">${esc(short)}</span>`;
-
-  const regular = weeks.filter((w) => w.week <= 18)
-    .map((w) => item(w.week, String(w.week), w.label, w.finals === 0 ? "is-future" : ""));
-  const playoffs = PLAYOFFS.map((p) => {
-    const w = weeks.find((x) => x.week === p.week);
-    return item(p.week, p.short, p.label, w && w.finals === 0 ? "is-future" : "");
-  });
-  return `<nav class="week-strip" aria-label="Semaines">${regular.join("")}<span class="strip-sep" aria-hidden="true">|</span>${playoffs.join("")}</nav>`;
+// Sélecteur segmenté : liens (vues) ou boutons, avec un curseur qui glisse.
+function segmented(items, current, label) {
+  const i = Math.max(0, items.findIndex((x) => x.key === current));
+  return `
+    <div class="seg" role="group" aria-label="${esc(label)}" style="--n:${items.length};--i:${i}">
+      <span class="seg-thumb" aria-hidden="true"></span>
+      ${items.map((x) => (x.href
+        ? `<a href="${x.href}"${x.key === current ? ' aria-current="page"' : ""}>${x.html}</a>`
+        : `<button type="button" data-seg="${esc(x.key)}" aria-pressed="${x.key === current}">${x.html}</button>`)).join("")}
+    </div>`;
 }
 
-// Pastille d'équipe : couleur choisie au build pour chaque thème selon son
+// Onglet Équipes : deux vues, chacune à son adresse.
+const teamsSwitch = (current) => segmented([
+  { key: "standings", href: "#/standings", html: "Classement" },
+  { key: "rosters", href: "#/rosters", html: "Effectifs" },
+], current, "Vue");
+
+// --- Page semaine -----------------------------------------------------
+// Couleur d'équipe (barres de comparaison, classe .team-bg) : couleur choisie au build pour chaque thème selon son
 // contraste avec le fond (app/data/team_assets.py). Ex. : PIT passe au jaune
 // en thème sombre, NO au noir en thème clair.
-function teamColorStyle(t) {
+function teamVars(abbr) {
+  const t = state.teams.get(abbr);
   const light = t?.dot_light || t?.color, dark = t?.dot_dark || light;
-  if (!light) return "";
-  return ` style="--team:${esc(light)};--team-dark:${esc(dark)}"`;
+  return light ? `--team:${esc(light)};--team-dark:${esc(dark)}` : "";
 }
 
 // --- Logos d'équipe -----------------------------------------------------
@@ -237,13 +472,11 @@ function teamBadge(abbr, { size = 22, lazy = true, cls = "", textCls = "" } = {}
   return `<span class="team-badge${cls ? ` ${cls}` : ""}"${name ? ` title="${esc(name)}"` : ""}>${logoPicture(abbr, size, { lazy })}<span class="tb-text${textCls ? ` ${textCls}` : ""}">${esc(abbr)}</span></span>`;
 }
 
-function teamLine(abbr, score, outcome, eager = false) {
-  return `
-    <div class="team-line ${outcome}">
-      ${teamBadge(abbr, { size: 22, lazy: !eager, textCls: "abbr" })}
-      <span class="score">${score === null || score === undefined ? "" : esc(score)}</span>
-    </div>`;
-}
+const CHEVRON = {
+  left: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>`,
+  right: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>`,
+  down: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>`,
+};
 
 // Durée d'un match, coup d'envoi compris : au-delà, un match sans score est
 // en attente de publication par nflverse, plus « à venir ».
@@ -251,32 +484,36 @@ const GAME_LENGTH_MS = 4 * 3600 * 1000;
 const resultPending = (g) => g.status !== "final" && g.kickoff_paris
   && Date.now() - new Date(g.kickoff_paris).getTime() > GAME_LENGTH_MS;
 
+// Classes gagnant / perdant de l'équipe à l'extérieur et à domicile.
+function outcomes(g) {
+  if (g.status !== "final" || g.away_score === g.home_score) return ["", ""];
+  return g.away_score > g.home_score ? ["is-winner", "is-loser"] : ["is-loser", "is-winner"];
+}
+
+const teamNick = (abbr) => state.teams.get(abbr)?.nick || state.teams.get(abbr)?.name || abbr;
+
 function gameRow(g, eager = false) {
   const kickoff = g.kickoff_paris ? new Date(g.kickoff_paris) : null;
   const time = kickoff ? fmtTime.format(kickoff) : "—";
   const final = g.status === "final";
-  let awayCls = "", homeCls = "";
-  if (final && g.away_score !== g.home_score) {
-    const awayWins = g.away_score > g.home_score;
-    awayCls = awayWins ? "is-winner" : "is-loser";
-    homeCls = awayWins ? "is-loser" : "is-winner";
-  }
-  // Match terminé : le score suffit, seule la prolongation est signalée.
-  // Commencé depuis plus de 4 h sans score : nflverse n'a pas encore publié
-  // le résultat, « À venir » serait trompeur.
-  const status = final
-    ? (g.overtime ? "<span>Prol.</span>" : "") + (g.stats_pending ? `<span class="is-pending">Stats en attente</span>` : "")
-    : resultPending(g) ? `<span class="is-pending">Score en attente</span>` : "<span>À venir</span>";
+  const pending = resultPending(g);
+  const [aw, hw] = outcomes(g);
+  const line = (abbr, score, cls) => `
+    <span class="g-line ${cls}">
+      ${logoPicture(abbr, 28, { lazy: !eager })}
+      <span class="g-team">${esc(teamNick(abbr))}</span>
+      ${final ? `<span class="g-score">${dash(score)}</span>` : ""}
+    </span>`;
+  const side = final
+    ? `<span class="g-state">${g.overtime ? "Final<br>prol." : "Final"}</span><span class="g-note">${g.stats_pending ? "Stats en attente" : esc(time)}</span>`
+    : `<span class="g-time">${esc(time)}</span>${pending ? `<span class="g-note">Score en attente</span>` : ""}`;
   const label = final
-    ? `${g.away_team} ${g.away_score}, ${g.home_team} ${g.home_score}${g.overtime ? ", après prolongation" : ""}`
-    : `${g.away_team} chez ${g.home_team}, ${time}${resultPending(g) ? ", score en attente" : ""}`;
+    ? `${teamNick(g.away_team)} ${g.away_score}, ${teamNick(g.home_team)} ${g.home_score}${g.overtime ? ", après prolongation" : ""}${g.stats_pending ? ", stats en attente" : ""}`
+    : `${teamNick(g.away_team)} chez ${teamNick(g.home_team)}, ${time}${pending ? ", score en attente" : ""}`;
   return `
-    <a class="game ${final ? "is-final" : "is-scheduled"}" href="#/game/${esc(g.game_id)}" aria-label="${esc(label)}">
-      <div class="game-status"><span class="time">${esc(time)}</span>${status}</div>
-      <div class="game-teams">
-        ${teamLine(g.away_team, g.away_score, awayCls, eager)}
-        ${teamLine(g.home_team, g.home_score, homeCls, eager)}
-      </div>
+    <a class="game" href="#/game/${esc(g.game_id)}" aria-label="${esc(label)}">
+      <span class="g-teams">${line(g.away_team, g.away_score, aw)}${line(g.home_team, g.home_score, hw)}</span>
+      <span class="g-side">${side}</span>
     </a>`;
 }
 
@@ -291,109 +528,193 @@ function groupByDay(games) {
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, v]) => v);
 }
 
-function weekSummary({ games, finals }) {
+function weekSummary(info) {
+  if (!info) return "Pas encore au calendrier";
+  const { games, finals } = info;
   const n = `${games} match${games > 1 ? "s" : ""}`;
-  if (finals === 0) return `${n} · à venir`;
-  if (finals === games) return `${n} · tous terminés`;
-  return `${n} · ${finals} terminé${finals > 1 ? "s" : ""}`;
-}
-
-// Titre, flèches et sélecteur de semaine. D'une semaine à l'autre, ils restent
-// en place (mêmes éléments, mis à jour sans animation) : seule la liste des
-// matchs (.week-body) fait le fondu.
-function weekHead(week, info) {
-  const weeks = state.meta.weeks.map((w) => w.week);
-  const idx = weeks.indexOf(week);
-  const prev = idx > 0 ? weeks[idx - 1] : null;
-  const next = idx >= 0 && idx < weeks.length - 1 ? weeks[idx + 1] : null;
-  return `
-    <div class="page-head">
-      <h1 class="page-title">${esc(weekLabel(week))}</h1>
-      <div class="pager">
-        ${prev !== null ? `<a href="#/week/${prev}">← ${esc(weekLabel(prev))}</a>` : `<span class="is-disabled">←</span>`}
-        ${next !== null ? `<a href="#/week/${next}">${esc(weekLabel(next))} →</a>` : `<span class="is-disabled">→</span>`}
-      </div>
-    </div>
-    <p class="page-sub">${info ? weekSummary(info) : "&nbsp;"}</p>`;
+  if (finals === 0) return `${n} à venir`;
+  if (finals === games) return `${n}, tous terminés`;
+  return `${n}, ${finals} terminé${finals > 1 ? "s" : ""}`;
 }
 
 const metaStamp = () => state.meta?.fetched_at || state.meta?.generated_at || "";
+const weekInfo = (week) => state.meta.weeks.find((w) => w.week === week);
+const shownWeek = () => Number(/^#\/week\/(\d+)$/.exec(currentHash())?.[1] ?? state.meta?.current_week ?? 1);
 
-function updateWeekShell(shell, week, info) {
-  shell.querySelector(".week-head").innerHTML = weekHead(week, info);
-  shell.querySelectorAll(".week-strip a").forEach((a) => {
+function weekNeighbor(week, dir) {
+  const weeks = state.meta.weeks.map((w) => w.week);
+  const i = weeks.indexOf(week);
+  return i < 0 ? null : weeks[i + dir] ?? null;
+}
+
+// Titre et flèches. Sur mobile, le titre ouvre la feuille des semaines ; sur
+// bureau, la bande des semaines est visible sous le titre.
+function weekHead(week) {
+  const arrow = (dir) => {
+    const w = weekNeighbor(week, dir);
+    const icon = dir < 0 ? CHEVRON.left : CHEVRON.right;
+    return w === null
+      ? `<span class="round-btn is-disabled" aria-hidden="true">${icon}</span>`
+      : `<a class="round-btn" href="#/week/${w}" aria-label="${esc(weekLabel(w))}">${icon}</a>`;
+  };
+  const label = esc(weekLabel(week));
+  return `
+    <div>
+      <h1 class="page-title"><button type="button" class="title-btn" data-weeks aria-haspopup="dialog">${label}${CHEVRON.down}</button><span class="title-txt">${label}</span></h1>
+      <p class="page-sub">${weekSummary(weekInfo(week))}</p>
+    </div>
+    <div class="round-nav">${arrow(-1)}${arrow(1)}</div>`;
+}
+
+function weekStrip(current) {
+  const pill = (week, short, title) => (weekInfo(week)
+    ? `<a class="pill" href="#/week/${week}" title="${esc(title)}"${week === current ? ' aria-current="page"' : ""}>${esc(short)}</a>`
+    : `<span class="pill is-disabled" title="${esc(title)}, pas encore au calendrier">${esc(short)}</span>`);
+  const regular = state.meta.weeks.filter((w) => w.week <= 18).map((w) => pill(w.week, String(w.week), w.label));
+  return `<nav class="strip week-strip" aria-label="Semaines">${regular.join("")}<span class="strip-gap"></span>${PLAYOFFS.map((p) => pill(p.week, p.short, p.label)).join("")}</nav>`;
+}
+
+// Feuille : toutes les semaines, puis les playoffs.
+function openWeeks() {
+  const current = shownWeek();
+  const cell = (week, short, title) => {
+    const info = weekInfo(week);
+    const note = !info ? "" : info.finals === info.games ? "Terminé" : info.finals ? "En cours" : "À venir";
+    return `<button type="button" class="week-cell" data-week="${week}" aria-label="${esc(title)}${note ? `, ${note}` : ", pas encore au calendrier"}"${week === current ? ' aria-current="true"' : ""}${info ? "" : " disabled"}>
+      <span class="wc-n">${esc(short)}</span></button>`;
+  };
+  const regular = state.meta.weeks.filter((w) => w.week <= 18).map((w) => cell(w.week, String(w.week), w.label)).join("");
+  const s = openSheet("Semaines", `
+    <div class="week-grid">${regular}</div>
+    <h3 class="group-label">Playoffs</h3>
+    <div class="week-grid">${PLAYOFFS.map((p) => cell(p.week, p.short, p.label)).join("")}</div>`);
+  s.body.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-week]");
+    if (b) closeSheetThen(() => goWeek(Number(b.dataset.week)));
+  });
+}
+
+function weekBody(week, games) {
+  const playing = new Set(games.flatMap((g) => [g.away_team, g.home_team]));
+  const byes = [...state.teams.keys()].filter((t) => !playing.has(t)).sort();
+  let shown = 0; // les premiers matchs, visibles à l'ouverture, chargent leurs logos tout de suite
+  const days = groupByDay(games).map((d) => `
+    <section>
+      <h2 class="group-label">${esc(d.label)}</h2>
+      <div class="group games">${d.games.map((g) => gameRow(g, shown++ < 6)).join("")}</div>
+    </section>`).join("");
+  const rest = week <= 18 && byes.length ? `
+    <section>
+      <h2 class="group-label">Au repos</h2>
+      <div class="group byes">${byes.map((t) => teamBadge(t, { size: 24 })).join("")}</div>
+    </section>` : "";
+  return days + rest;
+}
+
+const weekPath = (week) => `/api/weeks/${week}`;
+let pager = null;
+
+// Va à une semaine : glissement si c'est la voisine, fondu sinon.
+function goWeek(week) {
+  pager?.finish();
+  const here = shownWeek();
+  if (week === here) return;
+  const dir = [1, -1].find((d) => weekNeighbor(here, d) === week);
+  if (dir && pager && view.querySelector(".week-shell")) pager.go(dir);
+  else go(`#/week/${week}`, { replace: isWeekHash(currentHash()) });
+}
+
+// Haut de la zone des matchs, sous la barre : là où commence une semaine.
+const pagerTop = (root) => Math.max(0, root.getBoundingClientRect().top + window.scrollY - topbar.offsetHeight);
+
+function setupPager(root) {
+  const neighborHtml = (dir) => {
+    const w = weekNeighbor(shownWeek(), dir);
+    if (w === null) return null;
+    const games = loaded(weekPath(w));
+    if (!games) load(weekPath(w)).then(() => pager?.refresh(), () => {});
+    return games ? weekBody(w, games) : `<p class="state-msg">Chargement…</p>`;
+  };
+  pager = anim.pager(root, {
+    neighbor: neighborHtml,
+    top: () => Math.max(0, window.scrollY - pagerTop(root)),
+    onIntent: (dir) => updateWeekHead(dir ? weekNeighbor(shownWeek(), dir) : shownWeek()),
+    onCommit: (dir) => {
+      const w = weekNeighbor(shownWeek(), dir);
+      const y = Math.min(window.scrollY, pagerTop(root));
+      window.scrollTo(0, y);
+      go(`#/week/${w}`, { replace: true, keepScroll: true, quiet: true });
+    },
+  });
+}
+
+let headWeek = null;
+function updateWeekHead(week) {
+  if (headWeek === week) return;
+  headWeek = week;
+  const label = weekLabel(week);
+  const head = view.querySelector(".week-head");
+  const focused = head.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
+  const forward = focused && head.querySelectorAll("a.round-btn")[0]?.getAttribute("href") !== focused;
+  head.innerHTML = weekHead(week);
+  if (focused) { // le focus reste sur la même flèche
+    const arrows = head.querySelectorAll("a.round-btn");
+    (forward ? arrows[arrows.length - 1] : arrows[0])?.focus({ preventScroll: true });
+  }
+  view.querySelectorAll(".week-strip a").forEach((a) => {
     if (a.getAttribute("href") === `#/week/${week}`) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  scrollStripToCurrent(false);
+  document.title = `${label} — NFL Gameday`;
+  setBar({ title: label });
+  topbarTitle.textContent = label;
+  hero = head.querySelector(".page-title");
 }
 
-async function renderWeek(week) {
-  setNav("week");
-  const info = state.meta.weeks.find((w) => w.week === week);
-  document.title = `${weekLabel(week)} — NFL Gameday`;
-
-  // Coquille déjà affichée (on vient d'une autre semaine) : mise à jour sur
-  // place. Sinon (autre page, ou données rafraîchies) : rendu complet.
+async function renderWeek(week, quiet = false) {
+  const info = weekInfo(week);
+  // Coquille déjà affichée (on vient d'une autre semaine) : seule la liste
+  // change. Sinon (autre page, ou données rafraîchies) : rendu complet.
   let shell = view.querySelector(".week-shell");
   if (shell && shell.dataset.stamp !== metaStamp()) shell = null;
-  if (shell) updateWeekShell(shell, week, info);
+  if (shell) updateWeekHead(week);
   const body = shell?.querySelector(".week-body");
   const render = (html) => {
-    if (body) { paint(html, body); return; }
-    paint(`
-      <div class="week-shell" data-stamp="${esc(metaStamp())}">
-        <div class="week-head">${weekHead(week, info)}</div>
-        ${weekStrip(week)}
-        <div class="week-body">${html}</div>
-      </div>`);
-    scrollStripToCurrent(true);
+    if (body) {
+      paint(html, body, { animate: !quiet });
+      if (nav.stack[nav.idx]) nav.stack[nav.idx].title = weekLabel(week);
+    } else {
+      headWeek = week;
+      document.title = `${weekLabel(week)} — NFL Gameday`;
+      setBar({ title: weekLabel(week) });
+      paint(`
+        <div class="week-shell" data-stamp="${esc(metaStamp())}">
+          <header class="page-head week-head">${weekHead(week)}</header>
+          ${weekStrip(week)}
+          <div class="week-pager"><div class="week-body">${html}</div></div>
+        </div>`);
+      setupPager(view.querySelector(".week-pager"));
+    }
+    // Semaines voisines prêtes avant le premier glissement.
+    [1, -1].map((d) => weekNeighbor(week, d)).filter((w) => w !== null).forEach((w) => load(weekPath(w)).catch(() => {}));
   };
 
   if (!info) {
     render(`<p class="state-msg">Cette semaine n'est pas encore au calendrier.</p>`);
     return;
   }
-
   loadingLater(body || view);
   const seq = state.routeSeq;
   let games;
   try {
-    games = await api(`/api/weeks/${week}`);
+    games = await load(weekPath(week));
   } catch (err) {
     if (seq !== state.routeSeq) return;
     render(`<p class="state-msg is-error">Impossible de charger la semaine : ${esc(err.message)}</p>`);
     return;
   }
   if (seq !== state.routeSeq) return; // l'utilisateur a changé de page entre-temps
-
-  const playing = new Set(games.flatMap((g) => [g.away_team, g.home_team]));
-  const byes = [...state.teams.keys()].filter((t) => !playing.has(t)).sort();
-  let shown = 0; // les premiers matchs, visibles à l'ouverture, chargent leurs logos tout de suite
-  const days = groupByDay(games).map((d) => `
-    <section class="day">
-      <h2 class="day-label">${esc(d.label)}</h2>
-      <div class="games">${d.games.map((g) => gameRow(g, shown++ < 5)).join("")}</div>
-    </section>`).join("");
-  const byesHtml = week <= 18 && byes.length
-    ? `<p class="byes"><span class="byes-label">Au repos</span>${byes.map((t) => teamBadge(t, { size: 18, cls: "bye-team" })).join("")}</p>` : "";
-
-  render(`<div class="days">${days}</div>${byesHtml}`);
-}
-
-// Semaine courante visible dans le sélecteur (utile sur mobile, où il défile).
-// Premier affichage : centrage immédiat. Ensuite : seulement si elle sort du
-// cadre, en douceur.
-function scrollStripToCurrent(initial) {
-  const strip = view.querySelector(".week-strip");
-  const cur = strip?.querySelector('[aria-current="page"]');
-  if (!strip || !cur) return;
-  const left = cur.offsetLeft - strip.clientWidth / 2 + cur.clientWidth / 2;
-  if (initial) { strip.scrollLeft = left; return; }
-  const outside = cur.offsetLeft < strip.scrollLeft || cur.offsetLeft + cur.clientWidth > strip.scrollLeft + strip.clientWidth;
-  if (!outside) return;
-  const smooth = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  strip.scrollTo({ left, behavior: smooth ? "smooth" : "auto" });
+  render(weekBody(week, games));
 }
 
 // --- Page match ---------------------------------------------------------
@@ -401,7 +722,9 @@ const nf1 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const num = (v) => (v === null || v === undefined ? "—" : nf1.format(v));
 const ROOF = { outdoors: "En extérieur", dome: "Sous dôme", closed: "Toit fermé", open: "Toit ouvert" };
 
+// Sans aucune stat cette saison, un joueur n'a pas de page : simple nom.
 function playerLink(p) {
+  if (p.has_page === false) return `<span>${esc(p.name)}</span>`;
   return `<a class="player-link" href="#/player/${encodeURIComponent(p.player_id)}">${esc(p.name)}</a>`;
 }
 
@@ -422,12 +745,17 @@ function quarterTable(g) {
   if (!g.quarters.length) return "";
   const head = g.quarters.map((q) => `<th scope="col">${esc(q.period)}</th>`).join("");
   const row = (abbr, side, total) => `
-    <tr><th scope="row">${esc(abbr)}</th>${g.quarters.map((q) => `<td>${dash(q[side])}</td>`).join("")}<td class="total">${dash(total)}</td></tr>`;
+    <tr><th scope="row">${teamBadge(abbr, { size: 22, lazy: false })}</th>${g.quarters.map((q) => `<td>${dash(q[side])}</td>`).join("")}<td class="total">${dash(total)}</td></tr>`;
   return `
-    <table class="quarters" aria-label="Score par quart-temps">
-      <thead><tr><th></th>${head}<th scope="col">T</th></tr></thead>
-      <tbody>${row(g.away_team, "away", g.away_score)}${row(g.home_team, "home", g.home_score)}</tbody>
-    </table>`;
+    <section>
+      <h2 class="group-label">Par quart-temps</h2>
+      <div class="group">
+        <table class="quarters">
+          <thead><tr><th scope="col"><span class="visually-hidden">Équipe</span></th>${head}<th scope="col">Total</th></tr></thead>
+          <tbody>${row(g.away_team, "away", g.away_score)}${row(g.home_team, "home", g.home_score)}</tbody>
+        </table>
+      </div>
+    </section>`;
 }
 
 // better : "high" (plus grand = mieux), "low", ou null (pas de comparaison)
@@ -441,6 +769,8 @@ const TEAM_ROWS = [
   { label: "Pénalités", get: (s) => s.penalties, better: "low" },
 ];
 
+// Une ligne par stat : les deux valeurs, et une barre partagée à proportion,
+// aux couleurs des équipes. La meilleure valeur est en gras.
 function teamStatsTable(g, a, h) {
   if (!a || !h) return "";
   const rows = TEAM_ROWS.map((r) => {
@@ -451,15 +781,20 @@ function teamStatsTable(g, a, h) {
       ca = aBetter ? "is-better" : ""; ch = aBetter ? "" : "is-better";
     }
     const f = r.fmt || ((s) => dash(r.get(s)));
-    return `<tr><th scope="row">${r.label}</th><td class="${ca}">${f(a)}</td><td class="${ch}">${f(h)}</td></tr>`;
+    const wa = Math.max(0, va ?? 0), wh = Math.max(0, vh ?? 0);
+    const share = wa + wh ? `<span class="cmp-bar" aria-hidden="true"><i class="team-bg" style="flex-grow:${wa};${teamVars(g.away_team)}"></i><i class="team-bg" style="flex-grow:${wh};${teamVars(g.home_team)}"></i></span>`
+      : `<span class="cmp-bar is-empty" aria-hidden="true"><i></i></span>`;
+    return `<tr><td class="${ca}">${f(a)}</td><th scope="row">${r.label}${share}</th><td class="${ch}">${f(h)}</td></tr>`;
   }).join("");
   return `
-    <section class="block">
-      <h2 class="section-title">Statistiques d'équipe</h2>
-      <table class="team-stats">
-        <thead><tr><th></th><th scope="col">${esc(g.away_team)}</th><th scope="col">${esc(g.home_team)}</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
+    <section>
+      <h2 class="group-label">Statistiques d'équipe</h2>
+      <div class="group">
+        <table class="cmp">
+          <thead><tr><th scope="col">${teamBadge(g.away_team, { size: 22 })}</th><td></td><th scope="col">${teamBadge(g.home_team, { size: 22 })}</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
     </section>`;
 }
 
@@ -474,7 +809,7 @@ function statCells(cells) {
 // pour la même image, un carré recadré sur le visage (c_thumb,g_face) à 4 fois
 // la taille affichée, en qualité maximale (q_auto:best).
 const HEADSHOT_RE = /^(https:\/\/static\.www\.nfl\.com\/image\/(?:upload|private))\/[^/]+\/(league\/[^?#]+)$/;
-const HEADSHOT_SIZES = { sm: 36, lg: 84 };
+const HEADSHOT_SIZES = { sm: 44, lg: 84 };
 
 function headshotUrl(url, px) {
   const m = HEADSHOT_RE.exec(url || "");
@@ -497,15 +832,16 @@ function headshot(p, size = "sm") {
   return `<img class="${cls}" src="${esc(headshotUrl(p.headshot_url, dim * 4))}" width="${dim}" height="${dim}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="headshotFallback(this)">`;
 }
 
-// --- Joueurs clés (app/data/key_players.py) ------------------------------
-const fmtW = (v) => nf1.format(v);
+// --- Joueurs du match (app/data/key_players.py) --------------------------
 const made = (m, a) => (a ? `${m ?? 0}/${a}` : "—");
 
 function qbStats(p) {
+  // Entré sans tenter de passe : ses courses, ou rien.
+  if (!p.attempts) return hasOffense(p) ? offenseStats(p) : "";
   return statCells([
     ["C/A", made(p.completions, p.attempts)], ["Yds", num(p.passing_yards)], ["TD", num(p.passing_tds)],
     ["INT", num(p.interceptions)], ["Sacks", num(p.sacks_suffered)],
-    ["Course", p.carries ? `${p.carries}–${num(p.rushing_yards)}` : "—"],
+    ["Course", p.carries ? (p.rushing_yards < 0 ? `${p.carries} (−${-p.rushing_yards})` : `${p.carries}–${num(p.rushing_yards)}`) : "—"],
   ]);
 }
 
@@ -531,124 +867,166 @@ function kickerStats(p) {
   return statCells([["FG", made(p.fg_made, p.fg_att)], ["Long", p.fg_att ? num(p.fg_long) : "—"], ["XP", made(p.pat_made, p.pat_att)]]);
 }
 
-// Carte joueur : rôle, poste, portrait et stats. L'équipe est donnée par la
-// colonne (une par équipe), inutile de la répéter sur chaque carte.
-// MVP : badge « MVP » et fin liseré à la couleur de son équipe.
-function keyCard(p, role, stats, extra = "", mvp = false) {
-  const pos = p.position && p.position !== role ? esc(p.position) : "";
-  const meta = [pos, extra].filter(Boolean).join(" · ");
-  const badge = mvp ? `<span class="mvp-badge">MVP</span>` : "";
+// Un joueur qui a joué sans rien au tableau n'affiche pas une ligne de zéros.
+const hasOffense = (p) => !!(p.carries || p.targets || p.receptions || p.rushing_yards || p.receiving_yards || p.rushing_tds || p.receiving_tds);
+const hasDefense = (p) => !!(p.tackles || p.sacks || p.def_interceptions || p.passes_defended || p.qb_hits || p.pressures);
+
+const posOf = (p, fallback) => esc(p.position || fallback);
+
+const snapText = (n) => (n ? `${n} snap${n > 1 ? "s" : ""}` : "");
+
+// Ligne de joueur : portrait, nom, poste, snaps et stats éventuelles.
+// Toute la ligne mène à la page du joueur, s'il en a une.
+function playerRow(p, { fallback = "", snaps = "", stats = "", mvp = false }) {
   return `
-    <article class="card${mvp ? " is-mvp" : ""}"${mvp ? teamColorStyle(state.teams.get(p.team)) : ""}>
-      <h4 class="card-role">${esc(role)}${meta ? `<span class="card-pos">${meta}</span>` : ""}${badge}</h4>
-      <div class="card-head">${headshot(p)}<p class="card-name">${playerLink(p)}</p></div>
-      ${stats}
-    </article>`;
+    <li class="pl">
+      ${headshot(p)}
+      <div class="pl-main">
+        <p class="pl-name">${playerLink(p)}${mvp ? `<span class="mvp-tag">MVP</span>` : ""}</p>
+        <p class="pl-meta">${[posOf(p, fallback), snaps].filter(Boolean).join(" · ")}</p>
+        ${stats}
+      </div>
+    </li>`;
 }
 
-// Joueurs clés : une rangée par catégorie (QB, offensive, défense, kicker),
-// l'équipe à l'extérieur à gauche, celle à domicile à droite, comme dans le
-// tableau de score. Les deux cellules d'une rangée partagent la même ligne de
-// grille : chaque catégorie commence à la même hauteur pour les deux équipes,
-// et la rangée prend la hauteur de la cellule la plus remplie.
-// Sur mobile, une seule colonne dans le même ordre (catégorie par catégorie,
-// extérieur puis domicile) ; chaque cellule rappelle alors son équipe.
-function teamLabel(abbr, cls) {
-  return `<span class="${cls}">${teamBadge(abbr, { size: 24 })}</span>`;
-}
-
-function keyCell(team, cards, empty) {
-  return `
-    <div class="kp-cell">
-      ${teamLabel(team, "kp-cell-team")}
-      ${cards.length ? cards.join("") : `<p class="kp-empty">${empty}</p>`}
-    </div>`;
-}
-
+// Tous les joueurs du match, attaque (avec le kicker) ou défense selon le
+// second sélecteur : une colonne par équipe sur bureau, un sélecteur d'équipe sur
+// mobile. Les catégories des deux équipes partagent les mêmes rangées.
 function keyPlayers(k) {
   if (!k) return "";
-  const wo = k.weights?.offense || {}, wd = k.weights?.defense || {};
-  const pts = (r) => `${fmtW(r.score)} pts`;
   const { away, home } = k;
-  const plural = (n, one, many) => (n > 1 ? many : one);
-  // Le MVP garde sa place dans sa catégorie ; seule sa carte est marquée.
+  const plural = (n, word) => (n > 1 ? `${word}s` : word);
+  const most = (key) => Math.max(away[key].length, home[key].length);
+  // Le MVP garde sa place dans sa catégorie, en plus de sa carte.
   const isMvp = (p, category) => k.mvp?.category === category && k.mvp.player.player_id === p.player_id;
   const rows = [
     {
-      title: plural(Math.max(away.quarterbacks.length, home.quarterbacks.length), "Quarterback", "Quarterbacks"),
-      cards: (s) => s.quarterbacks.map((p) => keyCard(p, "QB", qbStats(p), "", isMvp(p, "qb"))),
+      unit: "offense",
+      title: plural(most("quarterbacks"), "Quarterback"),
+      items: (s) => s.quarterbacks.map((p) => playerRow(p, { fallback: "QB", snaps: snapText(p.offense_snaps), stats: qbStats(p), mvp: isMvp(p, "qb") })),
       empty: "Aucune passe tentée.",
     },
     {
-      title: `Top ${wo.top ?? 5} offensif`,
-      cards: (s) => s.offense.map((r) => keyCard(r.player, `N° ${r.rank}`, offenseStats(r.player), pts(r), isMvp(r.player, "offense"))),
+      unit: "offense",
+      title: "Coureurs et receveurs",
+      items: (s) => s.offense.map(({ player: p }) => playerRow(p, { snaps: snapText(p.offense_snaps), stats: hasOffense(p) ? offenseStats(p) : "", mvp: isMvp(p, "offense") })),
       empty: "Aucun joueur offensif avec des stats.",
     },
+    ...(k.snaps_available ? [{
+      unit: "offense",
+      title: "Ligne offensive",
+      items: (s) => s.offensive_line.map((p) => playerRow(p, { snaps: snapText(p.offense_snaps) })),
+      empty: "Aucun joueur de ligne.",
+    }] : []),
     {
-      title: `Top ${wd.top ?? 3} défensif`,
-      cards: (s) => s.defense.map((r) => keyCard(r.player, `N° ${r.rank}`, defenseStats(r.player, k.pressures_available), pts(r), isMvp(r.player, "defense"))),
+      unit: "defense",
+      title: "Défenseurs",
+      items: (s) => s.defense.map(({ player: p }) => playerRow(p, {
+        snaps: snapText(p.defense_snaps) || (k.snaps_available ? "équipes spéciales" : ""),
+        stats: hasDefense(p) ? defenseStats(p, k.pressures_available) : "", mvp: isMvp(p, "defense"),
+      })),
       empty: "Aucun joueur défensif avec des stats.",
     },
     {
-      title: plural(Math.max(away.kickers.length, home.kickers.length), "Kicker", "Kickers"),
-      cards: (s) => s.kickers.map((p) => keyCard(p, "K", kickerStats(p), "", isMvp(p, "kicker"))),
+      unit: "offense",
+      title: plural(most("kickers"), "Kicker"),
+      items: (s) => s.kickers.map((p) => playerRow(p, { fallback: "K", stats: kickerStats(p), mvp: isMvp(p, "kicker") })),
       empty: "Aucun coup de pied tenté.",
     },
   ];
+  const team = (s, side) => `
+    <div class="kp-side" data-side="${side}">
+      <h3 class="kp-side-name">${teamBadge(s.team, { size: 24 })}</h3>
+      ${rows.map((r) => {
+        const items = r.items(s);
+        return `<h3 class="group-label" data-unit="${r.unit}">${r.title}</h3>
+          ${items.length ? `<ul class="group" data-unit="${r.unit}">${items.join("")}</ul>` : `<p class="group group-empty" data-unit="${r.unit}">${r.empty}</p>`}`;
+      }).join("")}
+    </div>`;
+  const side = state.kpSide === "home" ? "home" : "away";
+  const unit = state.kpUnit === "defense" ? "defense" : "offense";
   return `
-    <section class="block key-players">
-      <h2 class="section-title">Joueurs clés</h2>
-      <div class="kp-grid">
-        <h3 class="kp-team">${teamLabel(away.team, "kp-team-inner")}</h3>
-        <h3 class="kp-team">${teamLabel(home.team, "kp-team-inner")}</h3>
-        ${rows.map((r) => `
-          <h4 class="kp-sub kp-row-title">${r.title}</h4>
-          ${keyCell(away.team, r.cards(away), r.empty)}
-          ${keyCell(home.team, r.cards(home), r.empty)}`).join("")}
+    <section class="kp" data-show="${side}" data-show-unit="${unit}">
+      <div class="kp-head">
+        <h2 class="section-h">Joueurs</h2>
+        ${segmented([away, home].map((s, i) => ({ key: i ? "home" : "away", html: teamBadge(s.team, { size: 22 }) })), side, "Équipe")}
+        ${segmented([{ key: "offense", html: "Attaque" }, { key: "defense", html: "Défense" }], unit, "Unité")}
+      </div>
+      <div class="kp-sides">${team(away, "away")}${team(home, "home")}</div>
+    </section>`;
+}
+
+function mvpCard(k) {
+  if (!k?.mvp) return "";
+  const { player: p, category } = k.mvp;
+  const stats = { qb: qbStats, offense: offenseStats, kicker: kickerStats, defense: (x) => defenseStats(x, k.pressures_available) }[category](p);
+  return `
+    <section>
+      <h2 class="group-label">MVP du match</h2>
+      <div class="group mvp pl">
+        <div class="mvp-id">
+          ${headshot(p, "lg")}
+          <div>
+            <p class="mvp-name">${playerLink(p)}</p>
+            <p class="pl-meta">${teamBadge(p.team, { size: 20 })}<span>${posOf(p, "")}</span></p>
+          </div>
+        </div>
+        ${stats}
       </div>
     </section>`;
 }
 
+view.addEventListener("click", (e) => {
+  if (e.target.closest("[data-weeks]")) { openWeeks(); return; }
+  const b = e.target.closest(".kp [data-seg]");
+  if (!b) return;
+  if (!pickSegment(b)) return;
+  const kp = b.closest(".kp"), key = b.dataset.seg;
+  if (key === "offense" || key === "defense") kp.dataset.showUnit = state.kpUnit = key;
+  else kp.dataset.show = state.kpSide = key;
+  anim.enter(kp.querySelector(".kp-sides"), 0);
+});
+
 function scoreboard(g) {
   const final = g.status === "final";
   const kickoff = g.kickoff_paris ? new Date(g.kickoff_paris) : null;
-  const when = kickoff ? `${capitalize(fmtDay.format(kickoff))} · ${fmtTime.format(kickoff)}` : "Date à confirmer";
-  let aw = "", hw = "";
-  if (final && g.away_score !== g.home_score) {
-    aw = g.away_score > g.home_score ? "is-winner" : "is-loser";
-    hw = g.away_score > g.home_score ? "is-loser" : "is-winner";
-  }
-  // Équipe gagnante : sa couleur sert de fin liseré sous son abréviation.
-  const team = (abbr, cls, align) => `
-    <a class="sb-team ${cls} ${align}" href="${rosterHref(abbr)}" title="Effectif de ${esc(teamName(abbr))}"${cls === "is-winner" ? teamColorStyle(state.teams.get(abbr)) : ""}>
-      ${logoPicture(abbr, 88, { lazy: false, cls: "sb-logo" })}
-      <div class="sb-text">
-        <span class="sb-abbr">${esc(abbr)}</span>
-        <span class="sb-name">${esc(teamName(abbr))}</span>
-      </div>
+  const [aw, hw] = outcomes(g);
+  const team = (abbr) => `
+    <a class="sb-team" href="${rosterHref(abbr)}" title="Effectif de ${esc(teamName(abbr))}">
+      ${logoPicture(abbr, 72, { lazy: false })}
+      <span class="sb-name">${esc(teamNick(abbr))}</span>
     </a>`;
+  const status = final ? (g.overtime ? "Final après prolongation" : "Final")
+    : resultPending(g) ? "Score en attente de publication par nflverse" : "Heure de Paris";
+  const middle = final
+    ? `<p class="sb-score" aria-label="${g.away_score} à ${g.home_score}"><span class="${aw}">${dash(g.away_score)}</span><span class="${hw}">${dash(g.home_score)}</span></p>`
+    : `<p class="sb-score is-time">${kickoff ? fmtTime.format(kickoff) : "—"}</p>`;
+  const when = kickoff ? `${capitalize(fmtDay.format(kickoff))}${final ? `, ${fmtTime.format(kickoff)}` : ""}` : "Date à confirmer";
   return `
-    <p class="eyebrow">${esc(g.week_label)} · ${esc(when)}</p>
-    <div class="scoreboard ${final ? "" : "is-scheduled"}">
-      ${team(g.away_team, aw, "left")}
-      ${final ? `<span class="sb-score ${aw}">${dash(g.away_score)}</span>` : ""}
-      <span class="sb-sep">${final ? "–" : "@"}</span>
-      ${final ? `<span class="sb-score ${hw}">${dash(g.home_score)}</span>` : ""}
-      ${team(g.home_team, hw, "right")}
-    </div>
-    <p class="sb-status">${final ? (g.overtime ? "Final après prolongation" : "Final")
-      : resultPending(g) ? "Score en attente de publication par nflverse" : "Match à venir, heure de Paris"}</p>
-    ${quarterTable(g)}
-    ${conditions(g) ? `<p class="conditions">${conditions(g)}</p>` : ""}`;
+    <header class="hero" data-hero>
+      <h1 class="visually-hidden">${esc(teamName(g.away_team))} chez ${esc(teamName(g.home_team))}, ${esc(g.week_label)}</h1>
+      <div class="scoreboard">${team(g.away_team)}<div class="sb-mid">${middle}<p class="sb-status">${status}</p></div>${team(g.home_team)}</div>
+      <p class="sb-when">${esc(when)}</p>
+      ${conditions(g) ? `<p class="sb-when">${conditions(g)}</p>` : ""}
+    </header>`;
+}
+
+// Titre réduit de la barre : les deux logos et le score.
+function barScore(g) {
+  const logo = (t) => logoPicture(t, 24, { lazy: false });
+  const [aw, hw] = outcomes(g);
+  const mid = g.status === "final"
+    ? `<span class="${aw}">${dash(g.away_score)}</span><span class="${hw}">${dash(g.home_score)}</span>` : "<span>@</span>";
+  return `<span class="bar-score">${logo(g.away_team)}${mid}${logo(g.home_team)}</span>`;
 }
 
 async function renderGame(gameId) {
-  setNav("week");
+  setBar({ title: "Match", back: { href: "#/", label: "Matchs" } });
   loadingLater();
   const seq = state.routeSeq;
   let d;
   try {
-    d = await api(`/api/games/${encodeURIComponent(gameId)}`);
+    d = await load(`/api/games/${encodeURIComponent(gameId)}`);
   } catch (err) {
     if (seq === state.routeSeq) setMessage(err.status === 404 ? "Match introuvable." : `Erreur : ${err.message}`, true);
     return;
@@ -656,82 +1034,120 @@ async function renderGame(gameId) {
   if (seq !== state.routeSeq) return;
   const g = d.game;
   document.title = `${g.away_team} – ${g.home_team}, ${g.week_label} — NFL Gameday`;
+  setBar({ title: `${g.away_team} – ${g.home_team}`, html: barScore(g), back: { href: `#/week/${g.week}`, label: g.week_label } });
+  if (state.kpGame !== g.game_id) { state.kpGame = g.game_id; state.kpSide = "away"; state.kpUnit = "offense"; }
   // Terminé, mais stats des joueurs pas encore publiées : une mention plutôt
-  // que des tableaux de « — » et des cartes vides.
-  const pending = `
-    <section class="block">
-      <p class="stats-pending">Stats en attente de publication. nflverse les publie en général quelques heures après le match ; elles apparaîtront à la prochaine mise à jour.</p>
-    </section>`;
+  // que des tableaux de « — » et des listes vides.
+  const pending = `<p class="group group-empty">Stats en attente de publication. nflverse les publie en général quelques heures après le match ; elles apparaîtront à la prochaine mise à jour.</p>`;
   const body = g.status !== "final" ? ""
-    : g.stats_pending ? pending
-    : `${teamStatsTable(g, d.away_stats, d.home_stats)}
+    : g.stats_pending ? `${quarterTable(g)}${pending}`
+    : `<div class="game-cols"><div>${quarterTable(g)}${mvpCard(d.key_players)}</div>${teamStatsTable(g, d.away_stats, d.home_stats)}</div>
        ${keyPlayers(d.key_players)}`;
-  paint(`
-    <a class="back" href="#/week/${g.week}">← ${esc(g.week_label)}</a>
-    <header class="game-head">${scoreboard(g)}</header>
-    ${body}`);
+  paint(`<article class="match">${scoreboard(g)}${body}</article>`);
 }
+
+// --- Conférences : AFC ou NFC sur mobile, les deux sur bureau -------------
+state.conf = "AFC";
+const confSwitch = () => segmented(["AFC", "NFC"].map((c) => ({ key: c, html: c })), state.conf, "Conférence");
+
+// Cadre des deux vues de l'onglet Équipes. conf(c) : contenu d'une conférence.
+function teamsPage(current, sub, conf, tools = "") {
+  return `
+    <header class="page-head"><h1 class="page-title">Équipes</h1></header>
+    ${teamsSwitch(current)}
+    <div class="confs" data-conf="${state.conf}">
+      <div class="conf-switch">${confSwitch()}</div>
+      ${tools}
+      ${["AFC", "NFC"].map((c) => `<section class="conf" data-c="${c}"><h2 class="section-h">${c}</h2><div class="conf-grid">${conf(c)}</div></section>`).join("")}
+    </div>
+    <p class="note">${sub}</p>`;
+}
+
+// Fait glisser le curseur d'un sélecteur vers le bouton b.
+function pickSegment(b) {
+  const seg = b.closest(".seg"), buttons = [...seg.querySelectorAll("[data-seg]")];
+  if (b.getAttribute("aria-pressed") === "true") return false;
+  seg.style.setProperty("--i", buttons.indexOf(b));
+  buttons.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  return true;
+}
+
+view.addEventListener("click", (e) => {
+  const all = e.target.closest("[data-all-cols]");
+  if (all) {
+    state.allCols = !state.allCols;
+    const box = all.closest(".confs");
+    box.classList.toggle("is-all", state.allCols);
+    all.setAttribute("aria-pressed", String(state.allCols));
+    // Un léger défilement montre que d'autres colonnes suivent.
+    box.querySelectorAll(".table-scroll").forEach((t) => t.scrollTo({ left: state.allCols ? 76 : 0, behavior: anim.reduced() ? "auto" : "smooth" }));
+    all.textContent = state.allCols ? "Moins de colonnes" : "Toutes les colonnes";
+    return;
+  }
+  const b = e.target.closest(".conf-switch [data-seg]");
+  if (b && pickSegment(b)) {
+    const box = b.closest(".confs");
+    box.dataset.conf = state.conf = b.dataset.seg;
+    anim.enter(box.querySelector(`[data-c="${state.conf}"]`), 0);
+    return;
+  }
+  // Ligne de tableau : toute la ligne mène à la page de son lien.
+  const row = e.target.closest("tr[data-href]");
+  if (row && !e.target.closest("a, button")) go(row.dataset.href);
+});
 
 // --- Classement -------------------------------------------------------
 const fmtPct = (v) => (v === null || v === undefined ? "—" : v.toFixed(3).replace(/^0(?=\.)/, ""));
 const fmtDiff = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0");
 
-// eager : tableaux visibles à l'ouverture (les deux premières divisions AFC).
-function standingsTable(d, eager = false) {
-  const rows = d.rows.map((r, i) => {
-    return `
-      <tr${i === 0 ? ' class="is-leader"' : ""}>
-        <th scope="row" class="st-team"><a class="st-team-inner" href="${rosterHref(r.team)}">
-          ${teamBadge(r.team, { size: 20, lazy: !eager, textCls: "st-abbr" })}
-        </a></th>
-        <td>${r.wins}</td><td>${r.losses}</td><td>${r.ties}</td>
-        <td class="st-pct">${fmtPct(r.pct)}</td>
-        <td class="opt">${r.points_for}</td><td class="opt">${r.points_against}</td>
-        <td>${fmtDiff(r.diff)}</td>
-        <td class="opt">${esc(r.div_record)}</td><td class="opt">${esc(r.conf_record)}</td>
-        <td class="opt">${esc(r.home_record)}</td><td class="opt">${esc(r.away_record)}</td>
-        <td class="st-streak">${dash(r.streak)}</td>
-      </tr>`;
-  }).join("");
+function standingsTable(d) {
+  const cols = [
+    ["Bilan", "Victoires-défaites(-nuls)", (r) => record(r), "is-strong"],
+    ["%", "Pourcentage de victoires", (r) => fmtPct(r.pct)],
+    ["Diff.", "Différence de points", (r) => fmtDiff(r.diff)],
+    ["Série", "Série en cours", (r) => dash(r.streak)],
+    ["PM", "Points marqués", (r) => r.points_for, "opt"],
+    ["PE", "Points encaissés", (r) => r.points_against, "opt"],
+    ["Div.", "Bilan en division", (r) => esc(r.div_record), "opt"],
+    ["Conf.", "Bilan en conférence", (r) => esc(r.conf_record), "opt"],
+    ["Dom.", "Bilan à domicile", (r) => esc(r.home_record), "opt"],
+    ["Ext.", "Bilan à l'extérieur", (r) => esc(r.away_record), "opt"],
+  ];
+  const cls = (c) => (c ? ` class="${c}"` : "");
   return `
-    <table class="standings">
-      <caption>${esc(d.name)}</caption>
-      <thead><tr>
-        <th scope="col" class="st-team"><span class="visually-hidden">Équipe</span></th>
-        <th scope="col" title="Victoires">V</th><th scope="col" title="Défaites">D</th><th scope="col" title="Nuls">N</th>
-        <th scope="col" title="Pourcentage de victoires">%</th>
-        <th scope="col" class="opt" title="Points marqués">PM</th><th scope="col" class="opt" title="Points encaissés">PE</th>
-        <th scope="col" title="Différence de points">Diff.</th>
-        <th scope="col" class="opt" title="Bilan en division">Div.</th><th scope="col" class="opt" title="Bilan en conférence">Conf.</th>
-        <th scope="col" class="opt" title="À domicile">Dom.</th><th scope="col" class="opt" title="À l'extérieur">Ext.</th>
-        <th scope="col" title="Série en cours">Série</th>
-      </tr></thead>
-      <tbody>${rows}</tbody>
-    </table>`;
+    <div class="division">
+      <h3 class="group-label">${esc(d.name)}</h3>
+      <div class="group table-scroll">
+        <table class="data standings">
+          <thead><tr><th scope="col"><span class="visually-hidden">Équipe</span></th>${cols.map(([k, t, , c]) => `<th scope="col" title="${esc(t)}"${cls(c === "opt" && c)}>${k}</th>`).join("")}</tr></thead>
+          <tbody>${d.rows.map((r) => `
+            <tr data-href="${rosterHref(r.team)}">
+              <th scope="row"><a class="st-team" href="${rosterHref(r.team)}" title="${esc(r.name)}">${logoPicture(r.team, 26)}<span>${esc(teamNick(r.team))}</span></a></th>
+              ${cols.map(([, , f, c]) => `<td${cls(c)}>${f(r)}</td>`).join("")}
+            </tr>`).join("")}</tbody>
+        </table>
+      </div>
+    </div>`;
 }
 
 async function renderStandings() {
-  setNav("standings");
   document.title = "Classement des équipes — NFL Gameday";
+  setBar({ title: "Équipes" });
   loadingLater();
   const seq = state.routeSeq;
   let divisions;
   try {
-    divisions = await api("/api/standings");
+    divisions = await load("/api/standings");
   } catch (err) {
     if (seq === state.routeSeq) setMessage(`Impossible de charger le classement : ${err.message}`, true);
     return;
   }
   if (seq !== state.routeSeq) return;
-  const conf = (c) => `
-    <section class="block conference">
-      <h2 class="section-title">${c}</h2>
-      ${divisions.filter((d) => d.conference === c).map((d, i) => standingsTable(d, c === "AFC" && i < 2)).join("")}
-    </section>`;
-  paint(`
-    <div class="page-head"><h1 class="page-title">Équipes</h1></div>
-    <p class="page-sub">Saison régulière ${state.meta.season}, calculé à partir des résultats. Départage simplifié : confrontations directes, division, conférence, différence de points.</p>
-    ${conf("AFC")}${conf("NFC")}`);
+  paint(teamsPage("standings",
+    `Saison régulière ${state.meta.season}, calculée à partir des résultats. Départage simplifié : confrontations directes, division, conférence, différence de points.`,
+    (c) => divisions.filter((d) => d.conference === c).map(standingsTable).join(""),
+    `<button type="button" class="text-btn cols-btn" data-all-cols aria-pressed="${!!state.allCols}">${state.allCols ? "Moins de colonnes" : "Toutes les colonnes"}</button>`));
+  view.querySelector(".confs").classList.toggle("is-all", !!state.allCols);
 }
 
 // --- Stats par poste (fiches joueurs et classements) ---------------------
@@ -812,17 +1228,6 @@ function statSortValue(c, l, games = null) {
 }
 
 
-// En-têtes à deux niveaux : groupes (« Passe », « Course ») puis colonnes.
-// Un seul groupe : pas de ligne de groupe. lead : colonnes avant les stats.
-function groupedHead(groups, lead, colTh) {
-  const multi = groups.length > 1;
-  const grp = multi
-    ? `<tr class="grp-row"><th colspan="${lead}"></th>${groups.map((g) => `<th scope="colgroup" colspan="${g.cols.length}" class="grp-start">${esc(g.label)}</th>`).join("")}<th></th></tr>`
-    : "";
-  const cols = groups.flatMap((g, gi) => g.cols.map((c, i) => colTh(c, i === 0 && (multi || gi > 0), `${gi}.${i}`))).join("");
-  return { grp, cols };
-}
-
 // --- Page joueur --------------------------------------------------------
 const CATEGORIES = {
   pass: {
@@ -872,130 +1277,79 @@ function categoryOrder(position) {
 }
 
 async function renderPlayer(playerId) {
-  setNav(null);
+  setBar({ title: "Joueur", back: { href: "#/rankings", label: "Joueurs" } });
   loadingLater();
   const seq = state.routeSeq;
   let p;
   try {
-    p = await api(`/api/players/${encodeURIComponent(playerId)}`);
+    p = await load(`/api/players/${encodeURIComponent(playerId)}`);
   } catch (err) {
     if (seq === state.routeSeq) setMessage(err.status === 404 ? "Joueur introuvable." : `Erreur : ${err.message}`, true);
     return;
   }
   if (seq !== state.routeSeq) return;
   document.title = `${p.name} — NFL Gameday`;
+  setBar({ title: p.name, back: { href: "#/rankings", label: "Joueurs" } });
+  paint(playerPage(p));
+}
+
+// Blocs de stats d'un joueur : les stats clés de son poste (QB, offensif,
+// défensif), ou toutes ses catégories pour les autres postes. Le tableau
+// match par match garde alors les deux principales.
+function playerBlocks(p) {
   const kind = statKind(p.position);
-  if (kind) { paint(playerPage(p, kind)); return; }
+  if (kind) {
+    const blocks = STAT_GROUPS[kind].map((g) => ({
+      label: g.label,
+      cols: g.cols.map((c) => ({ k: c.k, title: c.title, text: (l) => statText(c, l) })),
+    }));
+    return { totals: blocks, log: blocks };
+  }
+  const blocks = categoryOrder(p.position).filter((c) => CATEGORIES[c].has(p.totals)).map((c) => ({
+    label: CATEGORIES[c].label,
+    cols: CATEGORIES[c].cols.map(([k, text]) => ({ k, title: k, text })),
+  }));
+  return { totals: blocks, log: blocks.slice(0, 2) };
+}
 
-  const cats = categoryOrder(p.position).filter((c) => CATEGORIES[c].has(p.totals));
-  const logCats = cats.slice(0, 2); // le journal de matchs garde les deux catégories principales
-  const teams = playerTeams(p);
-
-  const totals = cats.map((c) => `
-    <div class="totals-group">
-      <h3 class="kp-sub">${CATEGORIES[c].label}</h3>
-      ${statCells(CATEGORIES[c].cols.map(([k, f]) => [k, f(p.totals)]))}
-    </div>`).join("");
-
-  const groupHead = logCats.map((c) => `<th scope="colgroup" colspan="${CATEGORIES[c].cols.length}">${CATEGORIES[c].label}</th>`).join("");
-  const colHead = logCats.flatMap((c) => CATEGORIES[c].cols.map(([k], i) => `<th scope="col"${i === 0 ? ' class="grp-start"' : ""}>${k}</th>`)).join("");
+function playerPage(p) {
+  const { totals, log } = playerBlocks(p);
+  const multi = log.length > 1;
+  const start = (bi, i) => (bi > 0 && i === 0 ? ' class="is-start"' : "");
+  const teams = p.teams.map((t) => `<a href="${rosterHref(t)}" title="Effectif de ${esc(teamName(t))}">${teamBadge(t, { size: 22, lazy: false })}</a>`).join("");
   const rows = p.games.map((g) => {
-    const res = g.result ? `${g.result} ${dash(g.team_score)}-${dash(g.opponent_score)}` : "—";
-    const cells = logCats.flatMap((c) => CATEGORIES[c].cols.map(([, f], i) => `<td${i === 0 ? ' class="grp-start"' : ""}>${f(g.line)}</td>`)).join("");
+    const label = { V: "Victoire", D: "Défaite", N: "Match nul" }[g.result] || "";
+    const href = `#/game/${esc(g.game_id)}`;
     return `
-      <tr>
-        <th scope="row"><a href="#/game/${esc(g.game_id)}">${esc(g.week_label.replace("Week ", "S"))}</a></th>
-        <td class="gl-opp"><span class="gl-ha" title="${g.home ? "À domicile" : "À l'extérieur"}">${g.home ? "vs" : "@"}</span>${teamBadge(g.opponent, { size: 18 })}</td>
-        <td class="gl-res is-${g.result || "none"}">${res}</td>
-        ${cells}
+      <tr data-href="${href}">
+        <th scope="row"><a class="gl-game" href="${href}"><span class="gl-week">${esc(g.week_label.replace("Week ", "S"))}</span><span class="gl-ha" title="${g.home ? "À domicile" : "À l'extérieur"}">${g.home ? "vs" : "@"}</span>${teamBadge(g.opponent, { size: 20 })}</a></th>
+        <td class="gl-res is-${g.result || "none"}"${label ? ` title="${label}"` : ""}>${g.result ? `<b>${g.result}</b> ${dash(g.team_score)}-${dash(g.opponent_score)}` : "—"}</td>
+        ${log.flatMap((b, bi) => b.cols.map((c, i) => `<td${start(bi, i)}>${c.text(g.line)}</td>`)).join("")}
       </tr>`;
   }).join("");
-
-  paint(`
-    <button type="button" class="back link-plain" onclick="history.length > 1 ? history.back() : (location.hash = '#/')">← Retour</button>
+  return `
     <header class="player-head">
       ${headshot(p, "lg")}
       <div>
         <h1 class="page-title player-name">${esc(p.name)}</h1>
-        <p class="page-sub">${[esc(p.position || ""), teams, `${p.games_played} match${p.games_played > 1 ? "s" : ""}`].filter(Boolean).join(" · ")}</p>
+        <p class="player-meta">${p.position ? `<span>${esc(p.position)}</span>` : ""}${teams}<span>${p.games_played} match${p.games_played > 1 ? "s" : ""}</span></p>
       </div>
     </header>
-    <section class="block">
-      <h2 class="section-title">Saison ${state.meta.season}</h2>
-      ${totals || `<p class="state-msg">Aucune stat enregistrée.</p>`}
+    <section>
+      <h2 class="group-label">Saison ${state.meta.season}</h2>
+      ${totals.length ? `<div class="group totals">${totals.map((b) => `
+        <div class="totals-block">
+          ${totals.length > 1 ? `<h3>${esc(b.label)}</h3>` : ""}
+          ${statCells(b.cols.map((c) => [`<span title="${esc(c.title)}">${c.k === "Yds" ? "Yards" : esc(c.k)}</span>`, c.text(p.totals)]))}
+        </div>`).join("")}</div>` : `<p class="group group-empty">Aucune stat enregistrée.</p>`}
     </section>
-    <section class="block">
-      <h2 class="section-title">Match par match</h2>
-      <div class="table-scroll">
-        <table class="game-log">
+    <section>
+      <h2 class="group-label">Match par match</h2>
+      <div class="group table-scroll">
+        <table class="data game-log">
           <thead>
-            <tr class="grp-row"><th colspan="3"></th>${groupHead}</tr>
-            <tr><th scope="col">Sem.</th><th scope="col">Adv.</th><th scope="col">Rés.</th>${colHead}</tr>
-          </thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-    </section>`);
-}
-
-// Équipes du joueur (plusieurs s'il a été échangé) : logo et abréviation.
-function playerTeams(p) {
-  return p.teams.map((t) => teamBadge(t, { size: 20, lazy: false })).join(", ");
-}
-
-function playerHeader(p) {
-  const teams = playerTeams(p);
-  return `
-    <button type="button" class="back link-plain" onclick="history.length > 1 ? history.back() : (location.hash = '#/')">← Retour</button>
-    <header class="player-head">
-      ${headshot(p, "lg")}
-      <div>
-        <h1 class="page-title player-name">${esc(p.name)}</h1>
-        <p class="page-sub">${[esc(p.position || ""), teams, `${p.games_played} match${p.games_played > 1 ? "s" : ""}`].filter(Boolean).join(" · ")}</p>
-      </div>
-    </header>`;
-}
-
-// Fiche QB, offensif ou défensif : seulement les stats clés du poste, dans
-// le résumé comme dans le tableau match par match.
-function playerPage(p, kind) {
-  const groups = STAT_GROUPS[kind];
-  const multi = groups.length > 1;
-  const totals = groups.map((g) => `
-    <div class="totals-group">
-      ${multi ? `<h3 class="kp-sub">${esc(g.label)}</h3>` : ""}
-      ${statCells(g.cols.map((c) => [`<span title="${esc(c.title)}">${c.k === "Yds" ? "Yards" : esc(c.k)}</span>`, statText(c, p.totals)]))}
-    </div>`).join("");
-
-  const { grp, cols } = groupedHead(groups, 3, (c, start) =>
-    `<th scope="col" title="${esc(c.title)}"${start ? ' class="grp-start"' : ""}>${esc(c.k)}</th>`);
-  const rows = p.games.map((g) => {
-    const res = g.result ? `${g.result} ${dash(g.team_score)}-${dash(g.opponent_score)}` : "—";
-    const label = { V: "Victoire", D: "Défaite", N: "Match nul" }[g.result] || "";
-    const cells = groups.flatMap((gr, gi) => gr.cols.map((c, i) =>
-      `<td${i === 0 && (multi || gi > 0) ? ' class="grp-start"' : ""}>${statText(c, g.line)}</td>`)).join("");
-    return `
-      <tr>
-        <th scope="row"><a href="#/game/${esc(g.game_id)}">${esc(g.week_label.replace("Week ", "S"))}</a></th>
-        <td class="gl-opp"><span class="gl-ha" title="${g.home ? "À domicile" : "À l'extérieur"}">${g.home ? "vs" : "@"}</span>${teamBadge(g.opponent, { size: 18 })}</td>
-        <td class="gl-res is-${g.result || "none"}"${label ? ` title="${label}"` : ""}>${res}</td>
-        ${cells}
-      </tr>`;
-  }).join("");
-
-  return `
-    ${playerHeader(p)}
-    <section class="block">
-      <h2 class="section-title">Saison ${state.meta.season}</h2>
-      <div class="totals-row">${totals}</div>
-    </section>
-    <section class="block">
-      <h2 class="section-title">Match par match</h2>
-      <div class="table-scroll">
-        <table class="game-log game-log-key">
-          <thead>
-            ${grp.replace("<th></th></tr>", "</tr>")}
-            <tr><th scope="col">Sem.</th><th scope="col">Adv.</th><th scope="col">Rés.</th>${cols}</tr>
+            ${multi ? `<tr class="grp-row"><th></th><th></th>${log.map((b, bi) => `<th scope="colgroup" colspan="${b.cols.length}"${start(bi, 0)}>${esc(b.label)}</th>`).join("")}</tr>` : ""}
+            <tr><th scope="col">Match</th><th scope="col">Résultat</th>${log.flatMap((b, bi) => b.cols.map((c, i) => `<th scope="col" title="${esc(c.title)}"${start(bi, i)}>${esc(c.k)}</th>`)).join("")}</tr>
           </thead>
           <tbody>${rows}</tbody>
         </table>
@@ -1010,12 +1364,14 @@ const RK_TITLES = {
   S: "Safeties", K: "Kickers",
 };
 // mode : "avg" (moyenne par match, critère du classement) ou "total".
-// sort : colonne triée ("rank", "name", "team", "games", "score" ou "g.i").
-state.rk = { data: null, stamp: null, mode: "avg", sort: { key: "rank", desc: false } };
+// metric : valeur de la vue simple ("score" ou "g.i"). table : vue détaillée.
+// sort : colonne triée de la vue détaillée ("rank", "name", "team", "games",
+// "score" ou "g.i").
+state.rk = { data: null, stamp: null, mode: "avg", metric: "score", table: false, sort: { key: "rank", desc: false } };
 
 async function loadRankings() {
   if (state.rk.data && state.rk.stamp === metaStamp()) return state.rk.data;
-  const d = await api("/api/rankings");
+  const d = await load("/api/rankings");
   state.rk.data = d;
   state.rk.stamp = metaStamp();
   return d;
@@ -1025,12 +1381,12 @@ const rkScore = (r) => (state.rk.mode === "avg" ? r.score_avg : r.score_total);
 
 // Rang selon le mode : score décroissant, joueurs sous le minimum de matchs
 // à la fin ; puis tri d'affichage choisi (ils restent à la fin).
-function rkRanked(pos) {
+function rkRanked(pos, sort) {
   const other = (r) => (state.rk.mode === "avg" ? r.score_total : r.score_avg);
   const ranked = [...pos.rows].sort((a, b) => (b.eligible - a.eligible) || rkScore(b) - rkScore(a)
     || other(b) - other(a) || a.name.localeCompare(b.name, "fr"));
   ranked.forEach((r, i) => { r.rk = i + 1; });
-  const { key, desc } = state.rk.sort;
+  const { key, desc } = sort;
   if (key === "rank") return desc ? [...ranked].reverse().sort((a, b) => b.eligible - a.eligible) : ranked;
   const groups = STAT_GROUPS[pos.score];
   const games = (r) => (state.rk.mode === "avg" ? r.games : null);
@@ -1052,71 +1408,121 @@ function rkRanked(pos) {
   return ranked.sort((a, b) => (b.eligible - a.eligible) || cmp(a, b) || a.rk - b.rk);
 }
 
-function rkTable(pos, minGames) {
-  const groups = STAT_GROUPS[pos.score];
+// Stats du poste, dans l'ordre des colonnes. Clé "g.i" : bloc, colonne.
+function rkStats(pos) {
+  return STAT_GROUPS[pos.score].flatMap((g, gi) => g.cols.map((c, i) => ({
+    key: `${gi}.${i}`, c, title: c.title, start: gi > 0 && i === 0,
+  })));
+}
+const RK_BY_SCORE = { key: "rank", desc: false };
+const rkMetric = (pos) => rkStats(pos).find((s) => s.key === state.rk.metric) || { key: "score", title: "Score" };
+const rkValue = (m, r) => (!r.games ? "—" : m.c ? statText(m.c, r.totals, state.rk.mode === "avg" ? r.games : null) : nfAvg.format(rkScore(r)));
+// Titre court d'une stat : il tient sur une ligne à 360 px.
+const rkTitle = (m) => m.title.replace(/ \(.*\)| réussis? ?\/ tentés| réussi$/, "").replace("Pourcentage de passes", "Passes").replace("long field goal", "long FG");
+const rkHref = (r) => `#/player/${encodeURIComponent(r.player_id)}`;
+
+// Vue simple : podium, puis une ligne par joueur, avec une seule valeur.
+// Le rang est celui de la valeur affichée.
+function rkSimple(pos) {
+  const m = rkMetric(pos);
+  const rows = rkRanked(pos, m.c ? { key: m.key, desc: true } : RK_BY_SCORE);
+  const top = rows.slice(0, 3).every((r) => r.eligible) && rows.length > 3 ? rows.slice(0, 3) : [];
+  const names = (r) => {
+    const i = r.name.indexOf(" ");
+    return i < 0 ? `<b>${esc(r.name)}</b>` : `<span>${esc(r.name.slice(0, i))}</span> <b>${esc(r.name.slice(i + 1))}</b>`;
+  };
+  return `
+    ${top.length ? `<ol class="podium">${top.map((r, i) => `
+      <li class="p${i + 1}"><a href="${rkHref(r)}">
+        <span class="pod-rank">${i ? `${i + 1}e` : "1er"}</span>
+        ${headshot(r, "lg")}
+        <span class="pod-name">${names(r)}</span>
+        <span class="pod-value">${rkValue(m, r)}</span>
+        ${teamBadge(r.team, { size: 18, lazy: false })}
+      </a></li>`).join("")}</ol>` : ""}
+    <ol class="group rk-list" start="${top.length + 1}">${rows.slice(top.length).map((r, i) => `
+      <li class="pl rk-pl${r.eligible ? "" : " is-low"}">
+        <span class="rk-n">${top.length + i + 1}</span>
+        ${headshot(r)}
+        <div class="pl-main">
+          <p class="pl-name">${playerLink(r)}</p>
+          <p class="pl-meta">${teamBadge(r.team, { size: 18 })}${r.eligible ? "" : `<span>${r.games} match${r.games > 1 ? "s" : ""}</span>`}</p>
+        </div>
+        <span class="rk-value">${rkValue(m, r)}</span>
+      </li>`).join("")}</ol>`;
+}
+
+// Vue détaillée : toutes les stats, tri par les en-têtes. # : rang au score.
+function rkTable(pos) {
+  const rows = rkRanked(pos, state.rk.sort);
   const { key, desc } = state.rk.sort;
   const avg = state.rk.mode === "avg";
+  const groups = STAT_GROUPS[pos.score], stats = rkStats(pos);
+  const start = (s) => (s.start ? "is-start" : "");
   const th = (k, label, title, cls = "") => {
-    const sorted = key === k;
-    const aria = sorted ? ` aria-sort="${desc ? "descending" : "ascending"}"` : "";
+    const aria = key === k ? ` aria-sort="${desc ? "descending" : "ascending"}"` : "";
     return `<th scope="col"${cls ? ` class="${cls}"` : ""}${aria}><button type="button" class="rk-sort" data-sort="${k}" title="${esc(title)}">${label}</button></th>`;
   };
-  const { grp, cols } = groupedHead(groups, 5, (c, start, k) => th(k, esc(c.k), c.title, start ? "grp-start" : ""));
-  const rows = rkRanked(pos).map((r, i) => {
-    const g = avg ? r.games : null;
-    const cells = groups.flatMap((gr, gi) => gr.cols.map((c, i) =>
-      `<td${i === 0 && (groups.length > 1 || gi > 0) ? ' class="grp-start"' : ""}>${statText(c, r.totals, g)}</td>`)).join("");
-    const low = r.eligible ? "" : ` class="is-low" title="Moins de ${minGames} matchs joués"`;
-    return `
-      <tr data-href="#/player/${encodeURIComponent(r.player_id)}"${low}>
-        <td class="rk-rank">${r.rk}</td>
-        <td class="rk-photo">${headshot(r)}</td>
-        <th scope="row" class="rk-name"><a class="player-link" href="#/player/${encodeURIComponent(r.player_id)}">${esc(r.name)}</a></th>
-        <td class="rk-team">${teamBadge(r.team, { size: 18, lazy: i >= 12 })}</td>
-        <td>${r.games}</td>
-        ${cells}
-        <td class="rk-score">${nfAvg.format(rkScore(r))}</td>
-      </tr>`;
-  }).join("");
   return `
-    <div class="table-scroll">
-      <table class="rankings">
+    <div class="group table-scroll">
+      <table class="data rankings">
         <thead>
-          ${grp}
+          ${groups.length > 1 ? `<tr class="grp-row"><th class="rk-rank"></th><th></th><th colspan="2"></th>${groups.map((g, gi) => `<th scope="colgroup" colspan="${g.cols.length}"${gi ? ' class="is-start"' : ""}>${esc(g.label)}</th>`).join("")}<th></th></tr>` : ""}
           <tr>
-            ${th("rank", "#", "Rang")}
-            <th scope="col" class="rk-photo"><span class="visually-hidden">Portrait</span></th>
-            ${th("name", "Joueur", "Nom", "rk-name")}
-            ${th("team", "Équipe", "Équipe", "rk-team")}
-            ${th("games", "MJ", "Matchs joués")}
-            ${cols}
-            ${th("score", "Score", avg ? "Score moyen par match" : "Score total de la saison", "rk-score")}
+            ${th("rank", "#", "Rang au score", "rk-rank")}
+            ${th("name", "Joueur", "Nom", "rk-who")}
+            ${th("team", "Équipe", "Équipe", "is-left")}
+            ${th("games", "Matchs", "Matchs joués")}
+            ${stats.map((s) => th(s.key, esc(s.c.k), s.title, start(s))).join("")}
+            ${th("score", "Score", avg ? "Score moyen par match" : "Score total de la saison")}
           </tr>
         </thead>
-        <tbody>${rows || `<tr><td colspan="${6 + groups.reduce((n, gr) => n + gr.cols.length, 0)}" class="state-msg">Aucun joueur.</td></tr>`}</tbody>
+        <tbody>${rows.map((r) => `
+          <tr${r.has_page === false ? "" : ` data-href="${rkHref(r)}"`}${r.eligible ? "" : ` class="is-low" title="Moins de ${state.rk.data.min_games} matchs joués"`}>
+            <td class="rk-rank">${r.rk}</td>
+            <th scope="row" class="rk-who"><span class="t-player">${headshot(r)}${r.has_page === false ? `<span>${esc(r.name)}</span>` : `<a href="${rkHref(r)}">${esc(r.name)}</a>`}</span></th>
+            <td class="is-left">${teamBadge(r.team, { size: 22 })}</td>
+            <td>${r.games}</td>
+            ${stats.map((s) => `<td${s.start ? ' class="is-start"' : ""}>${rkValue(s, r)}</td>`).join("")}
+            <td class="is-strong">${rkValue({}, r)}</td>
+          </tr>`).join("")}</tbody>
       </table>
     </div>`;
 }
 
-function rkStrip(data, current) {
+function rkBody(pos) {
+  if (!pos.rows.length) return `<p class="group group-empty">Aucun joueur.</p>`;
+  const { table, mode } = state.rk, m = rkMetric(pos);
+  // Un pourcentage ou un plus long field goal ne dépend pas du mode.
+  const scope = !table && ["max", "pct"].includes(m.c?.type) ? "Sur la saison" : mode === "avg" ? "Moyenne par match" : "Total de la saison";
   return `
-    <nav class="week-strip rk-strip" aria-label="Poste">
-      ${data.positions.map((p) => `<a href="#/rankings/${esc(p.key)}" title="${esc(RK_TITLES[p.key] || p.key)}"${p.key === current ? ' aria-current="page"' : ""}>${esc(p.key)}</a>`).join("")}
-    </nav>`;
+    <div class="rk-head">
+      <button type="button" class="rk-metric" data-metric aria-haspopup="dialog">
+        <span class="rk-metric-t">${table ? "Toutes les stats" : esc(rkTitle(m))}${CHEVRON.down}</span>
+        <span class="rk-metric-s">${scope}</span>
+      </button>
+      <button type="button" class="text-btn" data-table>${table ? "Vue simple" : "Détails"}</button>
+    </div>
+    ${table ? rkTable(pos) : rkSimple(pos)}
+    <p class="note">Titulaires actuels, selon le depth chart du jour. Leurs stats couvrent toute la saison, y compris avec une autre équipe. Sous ${state.rk.data.min_games} matchs joués, un joueur passe en fin de liste.</p>`;
 }
 
-function rkTools() {
-  const b = (mode, label) => `<button type="button" class="link-plain" data-mode="${mode}" aria-pressed="${state.rk.mode === mode}">${label}</button>`;
-  return `<div class="rk-toggle" role="group" aria-label="Valeurs affichées">${b("total", "Total saison")}<span aria-hidden="true">/</span>${b("avg", "Moyenne par match")}</div>`;
+const rkStrip = (data, current) => `
+  <nav class="strip rk-strip" aria-label="Poste">
+    ${data.positions.map((p) => `<a class="pill" href="#/rankings/${esc(p.key)}" title="${esc(RK_TITLES[p.key] || p.key)}"${p.key === current ? ' aria-current="page"' : ""}>${esc(p.key)}</a>`).join("")}
+  </nav>`;
+
+// Le poste choisi reste visible dans la bande.
+function centerPill(strip, smooth) {
+  const a = strip?.querySelector("[aria-current]");
+  if (!a) return;
+  strip.scrollTo({ left: a.offsetLeft - (strip.clientWidth - a.offsetWidth) / 2, behavior: smooth && !anim.reduced() ? "smooth" : "auto" });
 }
 
-function rkSub(pos, data) {
-  const what = pos.score === "kicker" ? "le plus de matchs joués" : "le plus de snaps sur la saison";
-  return `${esc(RK_TITLES[pos.key] || pos.key)} · le titulaire de chaque équipe (${what}), classé sur le score du poste. Moins de ${data.min_games} matchs joués : en fin de classement.`;
-}
+const rkSub = (pos) => `${esc(RK_TITLES[pos.key] || pos.key)}, titulaire actuel de chaque équipe`;
 
 async function renderRankings(key) {
-  setNav("rankings");
+  setBar({ title: "Joueurs" });
   let shell = view.querySelector(".rk-shell");
   if (shell && shell.dataset.stamp !== metaStamp()) shell = null;
   const body = shell?.querySelector(".rk-body");
@@ -1132,65 +1538,84 @@ async function renderRankings(key) {
   if (seq !== state.routeSeq) return;
   const pos = data.positions.find((p) => p.key === key) || data.positions[0];
   if (!pos) { setMessage("Classements indisponibles.", true); return; }
-  if (state.rk.pos !== pos.key) state.rk.sort = { key: "rank", desc: false };
+  if (state.rk.pos !== pos.key) { state.rk.sort = RK_BY_SCORE; state.rk.metric = "score"; }
   state.rk.pos = pos.key;
   document.title = `Classement des joueurs · ${pos.key} — NFL Gameday`;
 
   if (body) {
-    // Changement de poste : titre, sélecteur et interrupteur restent en place,
-    // seul le tableau fait le fondu.
+    // Changement de poste : titre et sélecteurs restent en place, seule la
+    // liste fait le fondu.
     shell.querySelectorAll(".rk-strip a").forEach((a) => {
       if (a.getAttribute("href") === `#/rankings/${pos.key}`) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
-    shell.querySelector(".rk-sub").innerHTML = rkSub(pos, data);
-    paint(rkTable(pos, data.min_games), body);
+    centerPill(shell.querySelector(".rk-strip"), true);
+    shell.querySelector(".rk-sub").innerHTML = rkSub(pos);
+    paint(rkBody(pos), body);
     return;
   }
   paint(`
     <div class="rk-shell" data-stamp="${esc(metaStamp())}">
-      <div class="page-head"><h1 class="page-title">Joueurs</h1></div>
-      <p class="page-sub rk-sub">${rkSub(pos, data)}</p>
+      <header class="page-head"><h1 class="page-title">Joueurs</h1></header>
+      <p class="page-sub rk-sub">${rkSub(pos)}</p>
       ${rkStrip(data, pos.key)}
-      <div class="rk-tools">${rkTools()}</div>
-      <div class="rk-body">${rkTable(pos, data.min_games)}</div>
+      <div class="rk-body">${rkBody(pos)}</div>
     </div>`);
+  centerPill(view.querySelector(".rk-strip"), false);
 }
 
-// Tri, interrupteur et clic sur une ligne : le tableau est redessiné sur
-// place, sans animation (ni l'en-tête ni le sélecteur ne bougent).
+// Tri et interrupteur : la liste est redessinée sur place, sans animation.
 function redrawRankings() {
   const body = view.querySelector(".rk-shell .rk-body");
   const pos = state.rk.data?.positions.find((p) => p.key === state.rk.pos);
   if (!body || !pos) return;
   const scroll = body.querySelector(".table-scroll")?.scrollLeft || 0;
-  body.innerHTML = rkTable(pos, state.rk.data.min_games);
+  body.innerHTML = rkBody(pos);
   const ts = body.querySelector(".table-scroll");
   if (ts) ts.scrollLeft = scroll;
 }
 
+// Premier choix : croissant pour le rang, le nom et l'équipe, décroissant
+// sinon. Le même choix une seconde fois inverse l'ordre.
+function setRkSort(k) {
+  const cur = state.rk.sort;
+  state.rk.sort = cur.key === k ? { key: k, desc: !cur.desc } : { key: k, desc: !["rank", "name", "team"].includes(k) };
+  redrawRankings();
+}
+
+// Feuille : moyenne ou total, puis la valeur à classer.
+function openMetrics() {
+  const pos = state.rk.data.positions.find((p) => p.key === state.rk.pos);
+  const current = rkMetric(pos).key;
+  const s = openSheet(state.rk.table ? "Affichage" : "Classer par", `
+    ${segmented([{ key: "avg", html: "Par match" }, { key: "total", html: "Total saison" }], state.rk.mode, "Valeurs affichées")}
+    ${state.rk.table ? "" : `<ul class="options">${[{ key: "score", title: "Score" }, ...rkStats(pos)].map((o) => `
+      <li><button type="button" class="option" data-key="${o.key}"${o.key === current ? ' aria-current="true"' : ""}>${esc(o.title)}</button></li>`).join("")}</ul>`}`);
+  s.body.addEventListener("click", (e) => {
+    const seg = e.target.closest("[data-seg]");
+    if (seg && pickSegment(seg)) { state.rk.mode = seg.dataset.seg; redrawRankings(); return; }
+    const b = e.target.closest("[data-key]");
+    if (b) closeSheetThen(() => { state.rk.metric = b.dataset.key; redrawRankings(); });
+  });
+}
+
 view.addEventListener("click", (e) => {
-  const shell = e.target.closest(".rk-shell");
-  if (!shell) return;
+  if (!e.target.closest(".rk-shell")) return;
+  if (e.target.closest("[data-metric]")) { openMetrics(); return; }
+  if (e.target.closest("[data-table]")) {
+    state.rk.table = !state.rk.table;
+    // Le tableau s'ouvre trié sur la valeur que l'on regardait.
+    if (state.rk.table) state.rk.sort = state.rk.metric === "score" ? RK_BY_SCORE : { key: state.rk.metric, desc: true };
+    redrawRankings();
+    anim.enter(view.querySelector(".rk-body"), 0);
+    view.querySelector("[data-table]").focus({ preventScroll: true });
+    return;
+  }
   const sort = e.target.closest(".rk-sort");
   if (sort) {
-    const k = sort.dataset.sort;
-    const cur = state.rk.sort;
-    // Premier clic : croissant pour le rang, le nom et l'équipe ; décroissant sinon.
-    state.rk.sort = cur.key === k ? { key: k, desc: !cur.desc } : { key: k, desc: !["rank", "name", "team"].includes(k) };
-    redrawRankings();
-    view.querySelector(`.rk-sort[data-sort="${k}"]`)?.focus();
-    return;
+    setRkSort(sort.dataset.sort);
+    view.querySelector(`.rk-sort[data-sort="${sort.dataset.sort}"]`)?.focus({ preventScroll: true });
   }
-  const mode = e.target.closest("[data-mode]");
-  if (mode) {
-    state.rk.mode = mode.dataset.mode;
-    shell.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === state.rk.mode)));
-    redrawRankings();
-    return;
-  }
-  const row = e.target.closest("tr[data-href]");
-  if (row && !e.target.closest("a")) location.hash = row.dataset.href;
 });
 
 // --- Effectifs (app/data/rosters.py) --------------------------------------
@@ -1225,76 +1650,74 @@ const weight = (p) => (p.weight_lb ? `${Math.round(p.weight_lb * 0.45359237)} kg
 const usSize = (p) => [p.height_in ? `${Math.floor(p.height_in / 12)}′${p.height_in % 12}″` : "", p.weight_lb ? `${p.weight_lb} lb` : ""].filter(Boolean).join(" · ");
 // Draft : année et rang du choix au total (« 2018, 7e choix »).
 function draftText(p) {
-  if (p.draft_pick === null || p.draft_pick === undefined) return `<span class="rt-muted">Non drafté</span>`;
+  if (p.draft_pick === null || p.draft_pick === undefined) return "Non drafté";
   const pick = p.draft_pick === 1 ? "1er" : `${p.draft_pick}e`;
   return `${p.draft_year ? `${p.draft_year}, ` : ""}${pick} choix`;
 }
 
 function rosterName(p) {
-  const name = p.has_page
-    ? `<a class="player-link" href="#/player/${encodeURIComponent(p.player_id)}">${esc(p.name)}</a>`
-    : esc(p.name);
-  const tag = p.status_label ? `<span class="rt-tag">${esc(p.status_label)}</span>` : "";
-  return `${name}${tag}`;
+  const tag = p.status_label ? `<span class="tag">${esc(p.status_label)}</span>` : "";
+  return `${playerLink(p)}${p.starter ? `<span class="dot" title="Titulaire au depth chart"></span>` : ""}${tag}`;
 }
 
-function rosterRow(p) {
+// Mobile : le nom et le poste, puis l'état civil, puis l'université et la draft.
+function rosterItem(p) {
   const a = age(p.birth_date);
-  const college = p.college ? `<span${p.colleges.length > 1 ? ` title="${esc(p.colleges.join(", "))}"` : ""}>${collegeBadge(p, 18)}</span>` : "—";
-  // Sur mobile : sous le nom, l'âge, la taille et le poids, puis l'université.
-  const nb = (s) => (s ? s.replace(/ /g, " ") : s); // « 1 saison » ne se coupe pas
-  const meta = [nb(a !== null ? `${a} ans` : null), nb(height(p)), nb(weight(p))].filter(Boolean).join(" · ")
-    + (p.college ? `<span class="rt-meta-college">${collegeBadge(p, 14)}</span>` : "");
-  const us = usSize(p);
+  const meta = [p.jersey !== null && p.jersey !== undefined ? `N° ${p.jersey}` : null, a !== null ? `${a} ans` : null, height(p), weight(p)].filter(Boolean).join(" · ");
   return `
-    <tr${p.starter ? ' class="is-starter"' : ""}>
-      <td class="rt-num">${p.starter ? `<span class="rt-dot" title="Titulaire au depth chart"></span>` : ""}${p.jersey ?? "—"}</td>
-      <td class="rt-photo">${headshot(p)}</td>
-      <th scope="row" class="rt-name">
-        <span class="rt-name-line">${rosterName(p)}</span>
-        <span class="rt-meta">${meta}</span>
-      </th>
-      <td class="rt-pos">${dash(p.position)}</td>
-      <td class="rt-opt">${a ?? "—"}</td>
-      <td class="rt-opt"${us ? ` title="${esc(us)}"` : ""}>${height(p) ?? "—"}</td>
-      <td class="rt-opt"${us ? ` title="${esc(us)}"` : ""}>${weight(p) ?? "—"}</td>
-      <td class="rt-opt rt-text rt-college">${college}</td>
-      <td class="rt-opt rt-text">${draftText(p)}</td>
+    <li class="pl rt-pl">
+      ${headshot(p)}
+      <div class="pl-main">
+        <p class="pl-name"><span>${rosterName(p)}</span><span class="rt-pos">${dash(p.position)}</span></p>
+        <p class="pl-meta">${meta}</p>
+        <p class="pl-meta rt-origin">${p.college ? collegeBadge(p, 18) : ""}<span>${draftText(p)}</span></p>
+      </div>
+    </li>`;
+}
+
+// Bureau : les mêmes colonnes, de même largeur, pour tous les postes.
+function rosterRow(p) {
+  const a = age(p.birth_date), us = usSize(p);
+  const title = us ? ` title="${esc(us)}"` : "";
+  return `
+    <tr${p.has_page ? ` data-href="#/player/${encodeURIComponent(p.player_id)}"` : ""}>
+      <th scope="row"><span class="t-player">${headshot(p)}<span>${rosterName(p)}</span></span></th>
+      <td>${p.jersey ?? "—"}</td>
+      <td>${dash(p.position)}</td>
+      <td>${a ?? "—"}</td>
+      <td${title}>${height(p) ?? "—"}</td>
+      <td${title}>${weight(p) ?? "—"}</td>
+      <td class="is-left"${p.colleges.length > 1 ? ` title="${esc(p.colleges.join(", "))}"` : ""}>${p.college ? collegeBadge(p, 22) : "—"}</td>
+      <td class="is-left">${draftText(p)}</td>
     </tr>`;
 }
 
-function rosterTable(g) {
+function rosterGroup(g) {
   return `
-    <table class="roster">
-      <caption>${esc(g.label)} <span class="rt-count">${g.players.length}</span></caption>
-      <colgroup>
-        <col class="rt-c-num"><col class="rt-c-photo"><col class="rt-c-name"><col class="rt-c-pos">
-        <col class="rt-c-age rt-opt"><col class="rt-c-size rt-opt"><col class="rt-c-size rt-opt">
-        <col class="rt-c-college rt-opt"><col class="rt-c-draft rt-opt">
-      </colgroup>
-      <thead><tr>
-        <th scope="col" class="rt-num" title="Numéro">N°</th>
-        <th scope="col" class="rt-photo"><span class="visually-hidden">Portrait</span></th>
-        <th scope="col" class="rt-name">Joueur</th>
-        <th scope="col" class="rt-pos">Poste</th>
-        <th scope="col" class="rt-opt">Âge</th>
-        <th scope="col" class="rt-opt">Taille</th>
-        <th scope="col" class="rt-opt">Poids</th>
-        <th scope="col" class="rt-opt rt-text">Université</th>
-        <th scope="col" class="rt-opt rt-text">Draft</th>
-      </tr></thead>
-      <tbody>${g.players.map(rosterRow).join("")}</tbody>
-    </table>`;
+    <section>
+      <h2 class="group-label">${esc(g.label)} <span class="count">${g.players.length}</span></h2>
+      <ul class="group only-m">${g.players.map(rosterItem).join("")}</ul>
+      <div class="group table-scroll only-d">
+        <table class="data roster">
+          <colgroup><col><col style="width:64px"><col style="width:76px"><col style="width:64px"><col style="width:88px"><col style="width:88px"><col style="width:220px"><col style="width:172px"></colgroup>
+          <thead><tr>
+            <th scope="col">Joueur</th><th scope="col" title="Numéro">N°</th><th scope="col">Poste</th><th scope="col">Âge</th>
+            <th scope="col">Taille</th><th scope="col">Poids</th><th scope="col" class="is-left">Université</th><th scope="col" class="is-left">Draft</th>
+          </tr></thead>
+          <tbody>${g.players.map(rosterRow).join("")}</tbody>
+        </table>
+      </div>
+    </section>`;
 }
 
 async function renderRosters() {
-  setNav("rosters");
   document.title = "Effectifs — NFL Gameday";
+  setBar({ title: "Équipes" });
   loadingLater();
   const seq = state.routeSeq;
   let d;
   try {
-    d = await api("/api/rosters");
+    d = await load("/api/rosters");
   } catch (err) {
     if (seq === state.routeSeq) setMessage(`Impossible de charger les effectifs : ${err.message}`, true);
     return;
@@ -1306,131 +1729,121 @@ async function renderRosters() {
     if (!divisions.has(key)) divisions.set(key, { name: key, conference: t.conference, teams: [] });
     divisions.get(key).teams.push(t);
   }
-  let shown = 0;
-  const conf = (c) => `
-    <section class="block conference">
-      <h2 class="section-title">${c}</h2>
-      <div class="rt-divisions">
-        ${[...divisions.values()].filter((v) => v.conference === c).map((v) => `
-          <div class="rt-division">
-            <h3 class="rt-division-name">${esc(v.name.replace(/^(AFC|NFC) /, ""))}</h3>
-            <ul class="rt-teams">
-              ${v.teams.map((t) => `
-                <li><a class="rt-team" href="${rosterHref(t.team)}">
-                  ${logoPicture(t.team, 28, { lazy: shown++ >= 16 })}
-                  <span class="rt-team-name">${esc(t.name)}</span>
-                  <span class="rt-team-rec">${esc(record(t))}</span>
-                </a></li>`).join("")}
-            </ul>
-          </div>`).join("")}
-      </div>
-    </section>`;
-  paint(`
-    <div class="page-head"><h1 class="page-title">Effectifs</h1></div>
-    <p class="page-sub">L'effectif de chaque équipe, rangé selon le depth chart. ${rosterStamp(d)}</p>
-    ${conf("AFC")}${conf("NFC")}`);
+  // « Houston Texans » : le surnom d'abord, la ville dessous.
+  const city = (t) => { const nick = teamNick(t.team); return t.name.endsWith(nick) ? t.name.slice(0, -nick.length).trim() : ""; };
+  paint(teamsPage("rosters", `Chaque effectif est rangé selon le depth chart. ${rosterStamp(d)}.`,
+    (c) => [...divisions.values()].filter((v) => v.conference === c).map((v) => `
+      <div class="division">
+        <h3 class="group-label">${esc(v.name)}</h3>
+        <ul class="group">${v.teams.map((t) => `
+          <li class="pl team-row">
+            ${logoPicture(t.team, 36)}
+            <div class="pl-main">
+              <p class="pl-name"><a class="player-link" href="${rosterHref(t.team)}">${esc(teamNick(t.team))}</a></p>
+              <p class="pl-meta">${esc(city(t))}</p>
+            </div>
+            <span class="team-rec">${esc(record(t))}</span>
+          </li>`).join("")}</ul>
+      </div>`).join("")).replace('class="confs"', 'class="confs is-teams"'));
+}
+
+const UNIT_SHORT = { offense: "Attaque", defense: "Défense", special: "Spéciales", out: "Réserve" };
+
+function rosterUnits(d) {
+  const units = d.units.map((u, i) => ({ key: u.key, short: UNIT_SHORT[u.key] || (i === 2 ? UNIT_SHORT.special : u.label), groups: u.groups }));
+  if (d.out.some((g) => g.players.length)) units.push({ key: "out", short: UNIT_SHORT.out, groups: d.out });
+  return units;
+}
+
+function rosterBody(d) {
+  const units = rosterUnits(d);
+  const u = units.find((x) => x.key === state.rtUnit) || units[0];
+  if (!u) return `<p class="group group-empty">Effectif indisponible pour le moment.</p>`;
+  const starters = u.groups.some((g) => g.players.some((p) => p.starter));
+  const legend = starters ? `<p class="legend"><span class="dot" aria-hidden="true"></span>Titulaire au depth chart</p>`
+    : u.key === "out" ? `<p class="legend">Blessés et autres réserves, équipe d'entraînement.</p>` : "";
+  return `${legend}${u.groups.filter((g) => g.players.length).map(rosterGroup).join("")}`;
 }
 
 async function renderRoster(abbr) {
-  setNav("rosters");
+  setBar({ title: "Effectif", back: { href: "#/rosters", label: "Équipes" } });
   loadingLater();
   const seq = state.routeSeq;
   let d;
   try {
-    d = await api(`/api/rosters/${encodeURIComponent(abbr)}`);
+    d = await load(`/api/rosters/${encodeURIComponent(abbr)}`);
   } catch (err) {
     if (seq === state.routeSeq) setMessage(err.status === 404 ? "Équipe introuvable." : `Erreur : ${err.message}`, true);
     return;
   }
   if (seq !== state.routeSeq) return;
+  if (state.rt?.team !== d.team) state.rtUnit = null;
   state.rt = d;
   document.title = `Effectif ${d.name} — NFL Gameday`;
-  const units = d.units.map((u) => `
-    <section class="block rt-unit">
-      <h2 class="section-title">${esc(u.label)}</h2>
-      ${u.groups.map(rosterTable).join("")}
-    </section>`).join("");
-  const outCount = d.out.reduce((n, g) => n + g.players.length, 0);
-  const out = outCount ? `
-    <section class="block">
-      <details class="rt-out">
-        <summary><span class="section-title">Hors effectif actif</span> <span class="rt-count">${outCount} joueurs</span></summary>
-        <p class="page-sub">Blessés et autres réserves, équipe d'entraînement.</p>
-        ${d.out.map(rosterTable).join("")}
-      </details>
-    </section>` : "";
-  const sub = [d.division ? esc(d.division) : "", record(d) ? `Bilan ${esc(record(d))}` : "", rosterStamp(d)].filter(Boolean).join(" · ");
-  const hasStarters = d.units.some((u) => u.groups.some((g) => g.players.some((p) => p.starter)));
+  setBar({ title: teamNick(d.team), back: { href: "#/rosters", label: "Équipes" } });
+  const units = rosterUnits(d);
+  const current = units.some((u) => u.key === state.rtUnit) ? state.rtUnit : units[0]?.key;
   paint(`
-    <a class="back" href="#/rosters">← Effectifs</a>
-    <header class="rt-head">
-      ${logoPicture(d.team, 88, { lazy: false, cls: "sb-logo" })}
+    <header class="player-head">
+      ${logoPicture(d.team, 84, { lazy: false })}
       <div>
-        <h1 class="page-title rt-title">${esc(d.name)}</h1>
-        <p class="page-sub">${sub}</p>
+        <h1 class="page-title player-name">${esc(d.name)}</h1>
+        <p class="player-meta">${[d.division, record(d)].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join("")}</p>
       </div>
     </header>
-    ${hasStarters ? `<p class="rt-legend"><span class="rt-dot" aria-hidden="true"></span>Titulaire au depth chart</p>` : ""}
-    ${units || `<p class="state-msg">Effectif indisponible pour le moment.</p>`}
-    ${out}`);
+    ${units.length > 1 ? `<div class="rt-switch">${segmented(units.map((u) => ({ key: u.key, html: esc(u.short) })), current, "Unité")}</div>` : ""}
+    <div class="rt-body">${rosterBody(d)}</div>
+    <p class="note">${rosterStamp(d)}</p>`);
 }
 
+view.addEventListener("click", (e) => {
+  const b = e.target.closest(".rt-switch [data-seg]");
+  if (!b || !pickSegment(b)) return;
+  state.rtUnit = b.dataset.seg;
+  paint(rosterBody(state.rt), view.querySelector(".rt-body"));
+});
+
 // --- Routage ----------------------------------------------------------
-async function route() {
+async function route(quiet = false) {
   state.routeSeq += 1;
-  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
-  const [page, arg] = parts;
-  if (page === "week" && /^\d+$/.test(arg || "")) return renderWeek(Number(arg));
+  nav.busy = true;
+  setNav();
+  if (!quiet) pager = null;
+  const [page, arg] = currentHash().replace(/^#\/?/, "").split("/").filter(Boolean);
+  if (page === "week" && /^\d+$/.test(arg || "")) return renderWeek(Number(arg), quiet);
   if (page === "game" && arg) return renderGame(decodeURIComponent(arg));
   if (page === "standings") return renderStandings();
   if (page === "rankings") return renderRankings(arg ? decodeURIComponent(arg).toUpperCase() : null);
   if (page === "player" && arg) return renderPlayer(decodeURIComponent(arg));
   if (page === "rosters") return renderRosters();
   if (page === "roster" && arg) return renderRoster(decodeURIComponent(arg).toUpperCase());
-  return renderWeek(state.meta.current_week ?? 1);
+  return renderWeek(state.meta.current_week ?? 1, quiet);
 }
 
 // Flèches gauche/droite : semaine précédente/suivante (page semaine uniquement).
 document.addEventListener("keydown", (e) => {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || nav.sheet) return;
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-  if (e.target.closest("input, textarea, select, [contenteditable]")) return;
-  const weeks = state.meta?.weeks.map((w) => w.week) || [];
-  const m = /^#\/week\/(\d+)$/.exec(location.hash) || (/^#?\/?$/.test(location.hash) ? [null, String(state.meta?.current_week)] : null);
-  if (!m) return;
-  const i = weeks.indexOf(Number(m[1]));
-  const j = e.key === "ArrowLeft" ? i - 1 : i + 1;
-  if (i >= 0 && j >= 0 && j < weeks.length) location.hash = `#/week/${weeks[j]}`;
-});
-
-// Pages semaine : #/week/8, ou #/ (semaine courante).
-const isWeekHash = (h) => /^#\/week\/\d+$/.test(h) || /^#?\/?$/.test(h);
-
-// Classements : #/rankings ou #/rankings/WR.
-const isRankingsHash = (h) => /^#\/rankings(\/[\w]+)?$/.test(h);
-
-window.addEventListener("hashchange", async () => {
-  const body = isWeekHash(location.hash) ? view.querySelector(".week-shell .week-body") : null;
-  const rkBody = isRankingsHash(location.hash) ? view.querySelector(".rk-shell .rk-body") : null;
-  if (rkBody) {
-    // Poste -> poste : seul le tableau s'anime.
-    await anim.leave(rkBody);
-    route();
-    return;
-  }
-  if (body) {
-    // Semaine -> semaine : seul le contenu sous le sélecteur s'anime. On ne
-    // remonte que si le sélecteur est sorti de l'écran (flèches du clavier).
-    await anim.leave(body);
-    if (view.querySelector(".week-strip").getBoundingClientRect().bottom < 0) window.scrollTo(0, 0);
-  } else {
-    await anim.leave(view); // fondu sortant bref, puis nouvelle page
-    window.scrollTo(0, 0);
-  }
-  route();
+  if (e.target.closest("input, textarea, select, [contenteditable]") || !isWeekHash(currentHash())) return;
+  pager?.finish();
+  const w = weekNeighbor(shownWeek(), e.key === "ArrowLeft" ? -1 : 1);
+  if (w !== null) goWeek(w);
 });
 
 (async function init() {
+  // Rechargement : on retrouve l'historique de la session et sa position.
+  const s = history.state;
+  let restore = 0;
+  if (typeof s?.idx === "number") {
+    try { nav.stack = JSON.parse(sessionStorage.getItem(NAV_KEY)) || []; } catch { /* absent ou illisible */ }
+    nav.idx = s.idx;
+    if (nav.stack[nav.idx]?.hash === currentHash()) restore = nav.stack[nav.idx].y || 0;
+    if (s.sheet) history.back(); // la feuille n'est plus là : son étape non plus
+  } else {
+    history.replaceState({ idx: 0 }, "");
+  }
+  nav.stack[nav.idx] ??= { hash: currentHash(), y: 0 };
+  setNav();
   setMessage("Chargement des données…");
   try {
     await loadMeta();
@@ -1438,6 +1851,7 @@ window.addEventListener("hashchange", async () => {
     setMessage(`Impossible de charger les données : ${err.message}`, true);
     return;
   }
+  nav.restore = restore;
   route();
-  setInterval(renderMasthead, 60000);
+  setInterval(renderDataInfo, 60000);
 })();

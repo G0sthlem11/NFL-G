@@ -161,51 +161,47 @@ export function loginPage({ next = "/", error = "", status = 200 } = {}) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Connexion — Gameday</title>
+<title>Connexion — NFL Gameday</title>
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#F5F1E8">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest?v=2" crossorigin="use-credentials">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
 <style>
-:root{--paper:#f7f3ea;--ink:#1d1b17;--ink-2:#4a463f;--muted:#776f62;--rule:#ddd5c6;--accent:#9c3d22}
-@media (prefers-color-scheme:dark){:root{--paper:#15140f;--ink:#ece6d9;--ink-2:#bdb6a7;--muted:#8f887a;--rule:#34302a;--accent:#e08a64}}
+:root{--bg:#f2f2f7;--surface:#fff;--text:#1c1c1e;--text-2:#5c5c61;--edge:#8a8a90;--accent:#a84a22;--on-accent:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--surface:#1c1c1e;--text:#f5f5f7;--text-2:#a1a1a6;--edge:#6e6e73;--accent:#ff8f5c;--on-accent:#1c1c1e}}
 *{box-sizing:border-box}
-html,body{height:100%}
-body{margin:0;background:var(--paper);color:var(--ink);font-family:"Source Serif 4",Georgia,serif;font-size:17px;line-height:1.5;display:flex;align-items:center;justify-content:center;padding:24px 16px}
-main{width:100%;max-width:340px}
-.brand{display:flex;align-items:center;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--ink);margin-bottom:28px}
-.brand svg{width:40px;height:40px;margin-left:-6px}
-.brand span{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:26px;letter-spacing:-.01em}
-h1{font-family:Fraunces,Georgia,serif;font-weight:400;font-size:30px;line-height:1.1;margin:0 0 6px}
-p.sub{margin:0 0 24px;color:var(--muted);font-size:15px}
-label{display:block;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
-input[type=password]{width:100%;padding:10px 0;border:0;border-bottom:1px solid var(--ink-2);background:transparent;color:var(--ink);font:inherit;font-size:20px;outline:none}
-input[type=password]:focus{border-bottom-color:var(--accent)}
-button{margin-top:22px;width:100%;padding:11px 16px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);font:inherit;font-weight:600;cursor:pointer}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px 24px 12vh;background:var(--bg);color:var(--text);font:1.0625rem/1.45 system-ui,-apple-system,"Segoe UI Variable Text","Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+main{width:100%;max-width:340px;text-align:center}
+svg{display:block;width:88px;height:88px;margin:0 auto 12px}
+h1{margin:0;font-size:2.125rem;line-height:1.15;font-weight:750;letter-spacing:-.022em}
+.sub{margin:6px 0 28px;color:var(--text-2)}
+form{display:grid;gap:12px}
+label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+input[type=password]{width:100%;height:52px;padding:0 16px;border:1px solid var(--edge);border-radius:12px;background:var(--surface);color:var(--text);font:inherit;outline:none}
+input[type=password]::placeholder{color:var(--text-2);opacity:1}
+input[type=password]:focus{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+button{height:52px;border:0;border-radius:999px;background:var(--accent);color:var(--on-accent);font:inherit;font-weight:650;cursor:pointer;touch-action:manipulation;transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+button:active{transform:scale(.97);transition-duration:.08s}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.error{margin:16px 0 0;color:var(--accent);font-size:15px}
+.error{margin:0;color:var(--accent);font-weight:550}
+@media (prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none;opacity:.7}}
 </style>
 </head>
 <body>
 <main>
-  <div class="brand">
-    <svg viewBox="0 0 100 100" aria-hidden="true"><g fill="currentColor"><rect x="20" y="10" width="6" height="48"/><rect x="74" y="10" width="6" height="48"/><rect x="20" y="52" width="60" height="6"/><rect x="47" y="58" width="6" height="34"/></g><circle cx="50" cy="30" r="7" fill="#B4532A"/></svg>
-    <span>Gameday</span>
-  </div>
-  <h1>Accès privé</h1>
-  <p class="sub">Saisis le mot de passe pour continuer.</p>
+  <svg viewBox="0 0 100 100" aria-hidden="true"><g fill="currentColor"><rect x="20" y="10" width="6" height="48"/><rect x="74" y="10" width="6" height="48"/><rect x="20" y="52" width="60" height="6"/><rect x="47" y="58" width="6" height="34"/></g><circle cx="50" cy="30" r="7" fill="#B4532A"/></svg>
+  <h1>NFL Gameday</h1>
+  <p class="sub">Accès privé</p>
   <form method="post" action="${LOGIN_PATH}">
     <label for="password">Mot de passe</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+    <input id="password" name="password" type="password" placeholder="Mot de passe" autocomplete="current-password" required autofocus${error ? ` aria-describedby="error"` : ""}>
     <input type="hidden" name="next" value="${esc(safeNext(next))}">
     <input type="hidden" name="hash" id="hash" value="">
+    ${error ? `<p class="error" id="error" role="alert">${esc(error)}</p>` : ""}
     <button type="submit">Entrer</button>
-    ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}
   </form>
 </main>
 <script>document.getElementById("hash").value = location.hash;</script>

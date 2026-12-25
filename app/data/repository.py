@@ -8,7 +8,7 @@ from .key_players import MvpScale, load_config, select_match_key_players
 from .models import (DivisionStandings, Game, GameDetail, MatchKeyPlayers, Meta, PlayerGame,
                      PlayerSeason, Rankings, RosterIndex, RosterTeam, StandingRow, Team, WeekInfo)
 from .normalize import as_int, as_str, to_game, to_player_line, to_team_stats, week_label
-from .rankings import compute_rankings
+from .rankings import compute_rankings, snaps_with_ids
 from .rosters import build_index, build_team_roster
 from .standings import compute_standings
 from .team_assets import PAPER_DARK, PAPER_LIGHT, dot_color, logo_path
@@ -184,6 +184,31 @@ class NflRepository:
             totals=totals, games=games,
         )
 
+    def _snaps_by_game(self) -> dict[str, list[dict]]:
+        """Joueurs de chaque match d'après les snaps, avec nom, poste et
+        portrait, recalculés quand le cache change."""
+        version = (self.cache.meta() or {}).get("fetched_at")
+        if getattr(self, "_snaps_version", object()) == version:
+            return self._snaps
+        ps, players, rosters = (self.cache.get(n) for n in ("player_stats", "players", "rosters"))
+        out: dict[str, list[dict]] = {}
+        snaps = self.cache.get("snap_counts")
+        if not snaps.is_empty() and not ps.is_empty():
+            info = {r["gsis_id"]: r for r in players.to_dicts()} if not players.is_empty() else {}
+            shots = {r["gsis_id"]: r["headshot_url"] for r in rosters.select("gsis_id", "headshot_url").to_dicts()} \
+                if "headshot_url" in rosters.columns else {}
+            pages = set(ps["player_id"].drop_nulls().to_list())
+            for r in snaps_with_ids(snaps, players, ps).to_dicts():
+                pid = r["player_id"]
+                who = info.get(pid, {})
+                out.setdefault(r["game_id"], []).append({
+                    "player_id": pid, "team": r["team"], "off": r["off"], "def": r["def"],
+                    "name": who.get("display_name") or r["player"],
+                    "position": who.get("position") or as_str(r["position"]),
+                    "headshot_url": as_str(shots.get(pid)), "has_page": pid in pages})
+        self._snaps, self._snaps_version = out, version
+        return out
+
     def _key_players(self, game: Game) -> MatchKeyPlayers:
         ps = self.cache.get("player_stats")
         stats = ps.filter(pl.col("game_id") == game.game_id) if not ps.is_empty() else ps
@@ -192,7 +217,8 @@ class NflRepository:
             if not pfr.is_empty() and "game_id" in pfr.columns else None
         return select_match_key_players(stats, game.away_team, game.home_team, pressures, game_id=game.game_id,
                                         away_score=game.away_score, home_score=game.home_score,
-                                        mvp_scale=self.mvp_scale())
+                                        mvp_scale=self.mvp_scale(),
+                                        snaps=self._snaps_by_game().get(game.game_id))
 
     def rankings(self) -> Rankings:
         """Classements par poste (app/data/rankings.py), recalculés quand le cache change."""
@@ -201,7 +227,8 @@ class NflRepository:
             pfr = self.cache.get("pfr_def")
             self._rankings = compute_rankings(
                 self.season, self.cache.get("player_stats"), self.cache.get("snap_counts"),
-                self.cache.get("players"), pfr if "game_id" in pfr.columns else None)
+                self.cache.get("players"), pfr if "game_id" in pfr.columns else None,
+                rosters=self.cache.get("rosters"), depth=self.cache.get("depth_charts"))
             self._rankings_version = version
         return self._rankings
 

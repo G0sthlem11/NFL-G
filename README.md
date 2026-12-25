@@ -1,9 +1,10 @@
 # NFL Gameday
 
-Web app personnelle qui affiche les résultats des matchs NFL de la saison en cours. Pour chaque match, on trouve les statistiques des deux équipes et les joueurs clés de chaque équipe :
+Web app personnelle qui affiche les résultats des matchs NFL de la saison en cours. Pour chaque match, on trouve les statistiques des deux équipes et tous les joueurs qui ont joué, équipe par équipe :
 
 - ses quarterbacks ;
-- son top 5 offensif (yards et TD) et son top 3 défensif (interceptions, sacks, passes défendues, QB hits, pressions, plaquages) ;
+- ses joueurs offensifs (courses, réceptions, yards, TD) et sa ligne offensive ;
+- ses défenseurs (interceptions, sacks, passes défendues, QB hits, pressions, plaquages) ;
 - son kicker.
 
 L'app propose aussi un classement par division, l'effectif de chaque équipe et une page par joueur.
@@ -58,12 +59,12 @@ La documentation interactive de l'API se trouve à l'adresse <http://127.0.0.1:8
 
 | Page | Adresse | Contenu |
 |---|---|---|
-| Semaine | `#/week/8` | Les matchs de la semaine, groupés par jour (heure de Paris), avec le score final ou l'heure du coup d'envoi. Sélecteur Week 1 à 18, puis playoffs. Les flèches ← et → du clavier changent de semaine. |
-| Match | `#/game/2026_08_CAR_GB` | Score final et par quart-temps, stade, météo si elle est connue, statistiques d'équipe comparées, cartes des joueurs clés. |
-| Équipes | `#/standings` | Classement AFC et NFC, une table par division. Chaque équipe mène à son effectif. |
-| Effectifs | `#/rosters` | Les 32 équipes par conférence et division (logo, nom, bilan). |
-| Effectif | `#/roster/HOU` | L'effectif d'une équipe par unité (Attaque, Défense, Équipes spéciales) puis par poste, dans l'ordre du depth chart, titulaires marqués d'un point orange. Numéro, poste, âge, taille, poids, université, draft. Colonnes alignées d'un poste à l'autre. Réserve et équipe d'entraînement dans une section repliée. Depuis la page Match, les logos de l'en-tête y mènent aussi. |
-| Joueurs | `#/rankings/WR` | Le titulaire de chaque équipe à chaque poste (QB, RB, WR, TE, EDGE, DT, LB, CB, S, K), classé de 1 à 32. Tri par colonne, total de la saison ou moyenne par match. |
+| Semaine | `#/week/8` | Les matchs de la semaine, groupés par jour (heure de Paris), avec le score final ou l'heure du coup d'envoi. Sélecteur Week 1 à 18, puis playoffs. Sur mobile, on change de semaine en glissant le doigt ou par la feuille « Semaines » ; sur bureau, par la bande des semaines ou les flèches ← et → du clavier. |
+| Match | `#/game/2026_08_CAR_GB` | Score final et par quart-temps, stade, météo si elle est connue, statistiques d'équipe comparées, MVP, et tous les joueurs qui ont joué (un sélecteur Attaque / Défense, plus un sélecteur d'équipe sur mobile ; deux colonnes sur bureau ; le kicker est avec l'attaque). |
+| Équipes | `#/standings` | Classement, une table par division : bilan, pourcentage, différence de points, série, puis points marqués et encaissés, bilans en division, en conférence, à domicile et à l'extérieur. Sur mobile, un sélecteur AFC / NFC et un bouton « Toutes les colonnes » (les quatre premières sinon). Chaque équipe mène à son effectif. |
+| Effectifs | `#/rosters` | Les 32 équipes par conférence et division (logo, nom, ville, bilan), deuxième vue de l'onglet Équipes. |
+| Effectif | `#/roster/HOU` | L'effectif d'une équipe, avec un sélecteur Attaque / Défense / Spéciales / Réserve (blessés et équipe d'entraînement), puis par poste, dans l'ordre du depth chart, titulaires marqués d'un point orange. Numéro, poste, âge, taille, poids, université, draft. Une ligne par joueur sur mobile, un tableau aux colonnes alignées sur bureau. Depuis la page Match, les logos de l'en-tête y mènent aussi. |
+| Joueurs | `#/rankings/WR` | Le titulaire actuel de chaque équipe à chaque poste (QB, RB, WR, TE, EDGE, DT, LB, CB, S, K), classé de 1 à 32 : un podium, puis une ligne par joueur avec une seule valeur. Le titre (« Score » par défaut) ouvre le choix de la stat à classer, en moyenne par match ou en total de la saison. Le bouton « Détails » affiche le tableau de toutes les stats, triable par les en-têtes. |
 | Joueur | `#/player/00-0036264` | Totaux de la saison et ligne match par match, limités aux stats clés du poste (QB, offensif, défensif ; fiche complète pour les autres postes). |
 
 ## Actualisation des données
@@ -107,9 +108,9 @@ L'export interroge l'app FastAPI elle-même, en mémoire et sans réseau. Chaque
 
 Le front (`app/static/`) est copié à la racine de `dist/`, en mode statique.
 
-Repères pour la saison 2026 à la Week 9 :
-- environ 2 200 fichiers, pour 12,9 Mo, dont 1,2 Mo pour les 33 fichiers d'effectifs ;
-- environ 15 s de génération quand le cache est déjà là, plus le téléchargement avec `--refresh`.
+Repères pour la saison 2026 à la Week 16 :
+- environ 2 800 fichiers, pour 29,5 Mo (un match joué pèse environ 6 Ko une fois compressé) ;
+- environ 20 s de génération quand le cache est déjà là, plus le téléchargement avec `--refresh`.
 
 Pour tester le site statique en local, **sans FastAPI** :
 
@@ -127,16 +128,16 @@ py -m pytest
 
 | Fichier | Ce qui est testé |
 |---|---|
-| `tests/test_key_players.py` | Joueurs clés par équipe : quarterbacks, scores et départages, pressions absentes, kickers, joueur échangé, abréviations d'équipe, fichier de pondérations. |
-| `tests/test_rankings.py` | Classements par poste : sources de position, titulaire aux snaps, joueur échangé, moyenne par match et minimum de matchs, kicker. |
+| `tests/test_key_players.py` | Joueurs d'un match par équipe : quarterbacks, scores et départages, joueurs sans stat tirés des snaps, équipes spéciales, pressions absentes, kickers, joueur échangé, abréviations d'équipe, fichier de pondérations. |
+| `tests/test_rankings.py` | Classements par poste : sources de position, titulaire actuel au depth chart (snaps à défaut), joueur échangé, blessé, titulaire sans stat, moyenne par match et minimum de matchs, kicker. |
 | `tests/test_team_assets.py` | Couleurs d'équipe (contraste), chemins des logos, et version 48 px de chaque logo. |
 | `tests/test_standings.py` | Calcul du classement. |
-| `tests/test_rosters.py` | Effectifs : dernière photo par équipe, blessés retirés du depth chart, ordre des postes et des joueurs, tri par numéro sans depth chart, statuts écartés ou repliés. Logos des universités : correspondance des noms, homonymes, fichiers présents, choix de la variante sombre. |
+| `tests/test_rosters.py` | Effectifs : dernière photo par équipe, blessés retirés du depth chart, ordre des postes et des joueurs, tri par numéro sans depth chart, statuts écartés ou en réserve. Logos des universités : correspondance des noms, homonymes, fichiers présents, choix de la variante sombre. |
 | `tests/test_data_layer.py` | Cache et normalisation. |
 | `tests/test_api.py` | API de bout en bout, sur une mini-saison fictive sans accès réseau, dont les matchs terminés sans stats (`stats_pending`) et l'état d'export lu par l'alerte. |
 | `tests/test_check_updates.py` | Vérification légère de l'Action : saison en cours, empreinte des scores, décision d'export, alerte des matchs en retard. |
 
-Pour contrôler la sélection des joueurs clés sur un vrai match :
+Pour contrôler la liste des joueurs d'un vrai match :
 
 ```powershell
 py -m scripts.check_key_players 2026_08_CAR_GB
@@ -299,40 +300,41 @@ C'est `middleware.js`, un Routing Middleware Vercel, qui protège le site en lig
 - **Token Vercel** : à son expiration, les déploiements échouent et le site reste sur sa dernière version. Il suffit alors de recréer le token et de mettre à jour le secret `VERCEL_TOKEN`.
 - **Niveau de protection** : un mot de passe unique protège moins bien qu'un compte Vercel avec double authentification. Pour des statistiques NFL publiques, c'est un compromis acceptable. Garde le mot de passe pour toi seul, et change `SESSION_SECRET` en cas de doute.
 
-## Comment sont choisis les joueurs clés
+## Comment sont listés les joueurs d'un match
 
-Le détail est documenté en tête de [`app/data/key_players.py`](app/data/key_players.py). Tout est calculé sur les stats du match (`load_player_stats`, niveau hebdomadaire), **séparément pour chaque équipe**. La page affiche une colonne par équipe, dans l'ordre du tableau de score : l'équipe à l'extérieur à gauche, l'équipe à domicile à droite (l'une sous l'autre sur mobile). Pour chaque équipe :
+Le détail est documenté en tête de [`app/data/key_players.py`](app/data/key_players.py). Les joueurs viennent des snaps du match (`load_snap_counts`, PFR) et leurs stats de `load_player_stats` (niveau hebdomadaire), **séparément pour chaque équipe**. Tant que les snaps d'un match ne sont pas publiés, seuls les joueurs avec une stat sont listés, sans la ligne offensive. La page affiche une colonne par équipe, dans l'ordre du tableau de score : l'équipe à l'extérieur à gauche, l'équipe à domicile à droite (un sélecteur d'équipe sur mobile). Pour chaque équipe :
 
-1. **Quarterbacks** : tous les QB qui ont tenté au moins une passe.
-2. **Top 5 offensif**, QB exclus : `yards course + yards réception + 20 × TD (course + réception)`.
-3. **Top 3 défensif** : `6 × INT + 4 × sacks + 3 × passes défendues + 2 × QB hits + 1,5 × pressions + 1 × plaquages (solo + assistés)`.
+1. **Quarterbacks** : tous les QB qui ont tenté une passe ou joué un snap offensif.
+2. **Attaque**, QB exclus : tous les joueurs avec un snap offensif ou une stat offensive, rangés par `yards course + yards réception + 20 × TD (course + réception)`, puis ceux qui n'ont pas de stat, par nombre de snaps.
+3. **Ligne offensive** : par nombre de snaps (un joueur de ligne qui marque un TD passe dans l'attaque).
+4. **Défense** : tous les joueurs avec un snap défensif, et les défenseurs qui ont une stat en équipes spéciales (mention « équipes spéciales »). Même principe, avec le score `6 × INT + 4 × sacks + 3 × passes défendues + 2 × QB hits + 1,5 × pressions + 1 × plaquages (solo + assistés)`.
    - Les pressions viennent des stats avancées PFR (`load_pfr_advstats`, type `def`), reliées aux joueurs nflverse par `load_players` (`pfr_id` → `gsis_id`), puis jointes par joueur et par match.
    - Si PFR ne couvre pas un match, le score est calculé sans les pressions, et la page le signale.
-4. **Kicker**, avec ses field goals réussis sur tentés, son plus long FG et ses extra points.
+5. **Kicker**, avec ses field goals réussis sur tentés, son plus long FG et ses extra points.
 
-Une équipe qui a moins de 5 joueurs offensifs ou de 3 défensifs avec des stats n'affiche que ceux qui existent.
+Chaque ligne indique le poste et le nombre de snaps joués. Un joueur sans aucune stat cette saison n'a pas de page : son nom n'est pas un lien.
 
 **Équipe d'un joueur** : c'est celle de sa ligne de stats pour ce match (colonne `team`), pas son équipe actuelle. Un joueur échangé en cours de saison apparaît avec l'équipe pour laquelle il a joué ce jour-là : en 2026, Marvin Harrison Jr. figure avec ARI en Week 4, puis avec HOU en Week 7. Les abréviations sont ramenées à celles du calendrier (LAR → LA, JAC → JAX, WSH → WAS, OAK → LV…). Un joueur qui n'appartient à aucune des deux équipes du match est écarté et signalé par une erreur dans les logs.
 
 Les égalités se départagent toujours dans le même ordre :
 - **attaque** : le plus de TD, puis de yards, puis de réceptions ;
 - **défense** : le plus d'interceptions et de sacks, puis de plaquages ;
-- **en dernier recours** : le nom, puis l'identifiant du joueur.
+- **en dernier recours** : le nombre de snaps, puis le nom, puis l'identifiant du joueur.
 
-**MVP du match** : un seul joueur, choisi parmi les joueurs clés de l'équipe gagnante (des deux équipes en cas de match nul). Chaque catégorie a son score brut :
+**MVP du match** : un seul joueur, choisi parmi les joueurs de l'équipe gagnante (des deux équipes en cas de match nul). Chaque catégorie a son score brut :
 - **QB** : `0,4 × yards passe + 15 × TD passe − 20 × INT + yards course + 20 × TD course` ;
-- **offensif** et **défensif** : les scores des tops ;
+- **offensif** et **défensif** : les scores ci-dessus ;
 - **kicker** : `3 × FG réussi + 1 × extra point + 1 par FG réussi de 50 yards ou plus`.
 
 Ces scores n'ont pas la même échelle : un grand match défensif fait environ 35 points, un grand match offensif environ 200. Chaque score est donc converti en **percentile dans sa catégorie**. La référence est la distribution, sur la saison, du meilleur score de chaque équipe dans chaque match, parmi les joueurs réellement impliqués (QB avec au moins 10 passes, au moins une touche de balle, au moins une stat défensive, au moins une tentative au pied).
 
 Comparer au meilleur de chaque équipe, plutôt qu'à toutes les lignes, évite un biais : une équipe a une vingtaine de défenseurs avec une stat mais un seul QB. Contre toutes les lignes, la défense remportait 77 MVP sur 121 en 2026, et les QB 5.
 
-Le MVP est le percentile le plus élevé. Celui du kicker est multiplié par 0,66, pour qu'il ne gagne que sur un match décisif. En début de saison (moins de 48 matchs joués), la saison précédente complète les distributions. Les scores bruts des tops ne changent pas : le percentile ne sert qu'à désigner le MVP.
+Le MVP est le percentile le plus élevé. Celui du kicker est multiplié par 0,66, pour qu'il ne gagne que sur un match décisif. En début de saison (moins de 48 matchs joués), la saison précédente complète les distributions. Les scores bruts, qui ordonnent les listes, ne changent pas : le percentile ne sert qu'à désigner le MVP.
 
-Dans les joueurs clés, la carte du MVP porte un badge « MVP » et un fin liseré à la couleur de son équipe. Pour vérifier les choix sur la saison, ou sur des matchs précis : `py -m scripts.calibrate_mvp [game_id ...]`.
+Le MVP a sa propre carte, et un badge « MVP » dans la liste de son équipe. Pour vérifier les choix sur la saison, ou sur des matchs précis : `py -m scripts.calibrate_mvp [game_id ...]`.
 
-Les pondérations, la taille des classements et le barème du MVP sont dans [`app/data/key_players.toml`](app/data/key_players.toml). Après une modification, relance l'app ou l'export. La page du match affiche les pondérations réellement utilisées.
+Les pondérations et le barème du MVP sont dans [`app/data/key_players.toml`](app/data/key_players.toml). Après une modification, relance l'app ou l'export.
 
 Pour vérifier le classement d'un match, avec le détail des scores : `py -m scripts.check_key_players 2026_08_CAR_GB`.
 
@@ -341,7 +343,7 @@ Pour vérifier le classement d'un match, avec le détail des scores : `py -m scr
 Réglages : section `[rankings]` de [`app/data/key_players.toml`](app/data/key_players.toml) ; logique : `app/data/rankings.py`.
 
 - **Poste** : la première position reconnue parmi `pff_position`, `ngs_position` et `position` (table `load_players`), puis la position des snaps et celle de `player_stats`. `pff_position` passe en premier parce qu'il distingue les pass rushers (`ED`) des linebackers (`LB`), alors que `position` met LB ou OLB pour les deux. Les codes de chaque poste (EDGE = ED, EDGE, DE, OLB…) sont dans la config.
-- **Titulaire** : dans chaque équipe, le joueur du poste qui a le plus de snaps sur la saison (`load_snap_counts`, offensifs ou défensifs selon le poste) ; pour le kicker, le plus de matchs joués. Un joueur échangé compte pour l'équipe où il a le plus joué (en 2026, Jeffery Simmons compte pour TEN, pas pour CHI).
+- **Titulaire actuel** : parmi les joueurs disponibles de l'équipe (dernière photo des rosters, blessés en réserve exclus), le mieux classé au **depth chart du jour** (ESPN). À rang égal, par exemple avec deux ou trois WR titulaires, celui qui a le plus de snaps sur la saison ; pour le kicker, le plus de matchs joués. Un joueur échangé compte pour sa nouvelle équipe, avec les stats de toute sa saison (en 2026, Kirk Cousins compte pour MIN, plus pour LV). Un joueur de l'équipe d'entraînement ne compte que s'il figure au depth chart. Un titulaire sans aucune stat cette saison est affiché en fin de liste, sans valeur ni fiche.
 - **Score** : celui de la catégorie (score QB, offensif, défensif ou barème kicker du MVP), additionné sur toute la saison, puis divisé par les matchs joués. Sous `min_games` matchs (4), le joueur est grisé en fin de classement.
 
 ## Comment sont faits les effectifs
@@ -356,7 +358,7 @@ Règles d'affichage :
 - **Effectif principal** : les statuts `ACT` et `INA`.
   - `INA` est un inactif du jour du match, marqué « inactif ».
   - Un joueur de l'équipe d'entraînement appelé pour le match (`ACT`, code `P…`) est marqué « appelé ».
-- **Section repliée « Hors effectif actif »** :
+- **Onglet « Réserve »** :
   - **Réserve** : `RES`, `EXE`, `SUS`. Libellés : IR (`R01`), IR avec retour désigné (`R48`), PUP (`R04`), NFI (`R05`), « réserve » pour les autres codes.
   - **Équipe d'entraînement** : `DEV`.
 - **Écartés** : les joueurs libérés (`CUT`) et retraités (`RET`).
@@ -389,9 +391,9 @@ app/
     derive.py        scores par quart-temps et 1ers downs, tirés du play-by-play
     models.py        modèles Pydantic (Game, TeamStats, PlayerLine, KeyPlayers…)
     normalize.py     lignes nflverse vers modèles (heure de Paris, valeurs manquantes)
-    key_players.py   joueurs clés d'un match (QB, tops offensif et défensif, kickers)
-    key_players.toml pondérations des joueurs clés
-    rankings.py      classements par poste (titulaire de chaque équipe)
+    key_players.py   joueurs d'un match (QB, attaque, ligne, défense, kickers) et MVP
+    key_players.toml pondérations des scores et du MVP
+    rankings.py      classements par poste (titulaire actuel de chaque équipe)
     rosters.py       effectifs : dernières photos du roster et du depth chart, tri et regroupement
     college_logos.toml  correspondances manuelles université nflverse -> équipe ESPN
     college_logos.json  université -> fichiers de logo (généré par scripts.fetch_college_logos)
@@ -399,7 +401,9 @@ app/
     team_assets.py   couleurs d'équipe (contraste) et chemins des logos (128 et 48 px)
     repository.py    accès aux données normalisées
   static/            front HTML/CSS/JS vanilla (routage par #)
-    anim.js          animations discrètes (fondus, cascade, compteurs), coupées si prefers-reduced-motion
+    app.js           pages, navigation et composants
+    styles.css       système de design (variables en tête) et styles des pages
+    anim.js          mouvements et gestes (pages, semaines, feuilles), réduits à un fondu si prefers-reduced-motion
     vendor/motion.js Motion 14.4.0 (https://motion.dev, MIT), copie locale
     logos/           logos des équipes (128 px), logos/dark/ pour le thème sombre, logos/48/ en petit,
                      logos/college/ pour les universités (48 px)
@@ -418,13 +422,24 @@ Le front ne voit jamais les DataFrames bruts : il ne reçoit que les modèles Py
 | `GET /api/meta` | Saison, semaines disponibles, semaine courante, date de mise à jour. |
 | `GET /api/teams` | Les 32 équipes. |
 | `GET /api/weeks/{n}` | Les matchs d'une semaine (19 à 22 pour les playoffs). |
-| `GET /api/games/{game_id}` | Un match, avec stats d'équipe et joueurs clés. |
+| `GET /api/games/{game_id}` | Un match, avec stats d'équipe, MVP et joueurs. |
 | `GET /api/standings` | Le classement. |
 | `GET /api/rankings` | Les classements par poste. |
 | `GET /api/players/{player_id}` | La saison d'un joueur. |
 | `GET /api/rosters` | Les 32 équipes, avec bilan et taille de l'effectif. |
 | `GET /api/rosters/{abbr}` | L'effectif d'une équipe (ex. `HOU`), groupé par unité et par poste. |
 | `POST /api/refresh` | Forcer l'actualisation. |
+
+## Design du front
+
+Principes du skill apple-design, en HTML, CSS et JavaScript sans framework. Les règles à suivre sont dans la section « Design » de `CLAUDE.md`, les variables en tête de `app/static/styles.css`.
+
+- **Navigation** : trois onglets, Matchs, Équipes (Classement et Effectifs) et Joueurs, en bas sur mobile et en haut sur bureau. Les pages Match, Effectif et Joueur s'ouvrent par-dessus, avec un bouton retour.
+- **Historique** : ouvrir un détail ajoute une étape ; changer de semaine, de vue ou de poste la remplace. Le bouton retour d'Android ferme d'abord une feuille ouverte, puis revient à la page précédente, à la même position de défilement. Un rechargement garde l'historique de la session.
+- **Composants** (dans `app.js`) : `segmented` (sélecteur à curseur), `openSheet` (feuille qui monte du bas, panneau centré sur bureau), `teamBadge` et `logoImg` (logos), `headshot` (portraits), `statCells` (suite de stats). Les listes sont des groupes `.group`, les tableaux des `.data`.
+- **Mouvements** (dans `anim.js`, avec Motion) : ressorts qui partent de la position affichée, gardent la vitesse du doigt et peuvent être interrompus.
+- **Thèmes** : clair et sombre selon le réglage du système. Les réglages `prefers-reduced-motion`, `prefers-reduced-transparency` et `prefers-contrast` sont respectés.
+- **Page de connexion** : elle est dans `middleware.js`, avec ses propres styles et sans aucune ressource externe. Si une couleur change dans `styles.css`, il faut la reporter dans cette page.
 
 ## Source et limites
 
@@ -433,15 +448,15 @@ Le front ne voit jamais les DataFrames bruts : il ne reçoit que les modèles Py
   - un match commencé depuis plus de 4 h mais encore sans score affiche « Score en attente » au lieu de « À venir » ;
   - un match terminé dont les stats des joueurs ne sont pas encore publiées affiche « Stats en attente » dans la liste, et « Stats en attente de publication » sur sa page, à la place des tableaux.
 - **Météo** : elle n'est renseignée que pour une partie des matchs en extérieur, et quasiment jamais sous dôme. Elle s'affiche seulement quand elle existe.
-- **Statistiques des joueurs** : `player_stats` ne contient que les joueurs ayant au moins une stat dans le match. Un titulaire présent sur le terrain mais sans aucune stat est donc traité comme un remplacé, avec la mention « actif sans stat ».
+- **Statistiques des joueurs** : `player_stats` ne contient que les joueurs ayant au moins une stat dans le match. Sur la page d'un match, les autres joueurs viennent des snaps et apparaissent sans stat. La fiche d'un kicker ne contient pas ses field goals, qui sont dans le classement des kickers et sur la page de chaque match.
 - **Classement** : le départage des égalités est simplifié (confrontations directes, puis division, conférence et différence de points). Les règles officielles de la NFL vont plus loin. Dans de rares cas d'égalité, l'ordre peut différer du classement officiel.
 - **Playoffs** : les semaines WC, DIV, CONF et SB apparaissent dès que nflverse les ajoute au calendrier.
 - **Couleurs et logos** :
-  - **Couleurs** : `team_color` / `team_color2` de nflverse. Elles ne servent plus qu'aux liserés (carte du MVP, gagnant dans l'en-tête d'un match). Chaque équipe prend sa couleur secondaire quand la principale contraste trop peu avec le fond (moins de 2:1, calcul WCAG dans `app/data/team_assets.py`), séparément pour le thème clair et le sombre.
-  - **Logos partout** : chaque équipe s'affiche avec son logo et son abréviation de 3 lettres, sans son nom en toutes lettres (il apparaît au survol). Un seul composant les produit, `teamBadge` dans `app.js` : page Semaine, équipes au repos, classement, classements par poste, page joueur, titres des joueurs clés. Seuls les tableaux par quart-temps et de stats d'équipe gardent l'abréviation seule, puisque les grands logos sont juste au-dessus.
-  - **Tailles** : 22 px dans les listes, 20 px dans le classement, 18 px dans les tableaux, 24 px dans les titres. Les grands logos de l'en-tête d'un match font 88 px (64 px sur mobile).
+  - **Couleurs** : `team_color` / `team_color2` de nflverse. Elles ne servent qu'aux barres de comparaison des stats d'équipe, sur la page d'un match. Chaque équipe prend sa couleur secondaire quand la principale contraste trop peu avec le fond (moins de 2:1, calcul WCAG dans `app/data/team_assets.py`), séparément pour le thème clair et le sombre.
+  - **Logos partout** : chaque équipe s'affiche avec son logo, suivi de son abréviation de 3 lettres (`teamBadge` dans `app.js`, nom complet au survol) ou de son surnom quand la place le permet : page Semaine, classement et liste des effectifs.
+  - **Tailles** : de 18 à 28 px dans les listes et les tableaux, 36 px dans la liste des effectifs, 72 px dans l'en-tête d'un match et 84 px dans celui d'un effectif.
   - **Fichiers** : les logos (ESPN, via `team_logo_espn`) sont copiés dans `app/static/logos/` en 128 px, avec la variante ESPN pour fond sombre dans `logos/dark/`. Le thème sombre bascule tout seul sur cette variante (`<picture>` et `prefers-color-scheme`). Exception : la variante sombre ESPN des Rams (LA, ainsi que ses anciennes abréviations LAR et STL) et des Jets (NYJ) est une silhouette toute blanche, qui détonne à côté des autres logos. Ces équipes gardent leur logo couleur dans les deux thèmes (`COLOR_LOGO_IN_DARK` dans `app/data/team_assets.py`). `py -m scripts.resize_logos` signale toute nouvelle variante sombre sans couleur. Pour les retélécharger : `py -m scripts.fetch_logos`.
-  - **Petits logos** : les grands logos de 128 px servent à l'en-tête d'un match ; partout ailleurs, on utilise des versions de 48 px (`logos/48/` et `logos/48/dark/`), qui suffisent pour un écran haute densité. Avec une palette de 256 couleurs, les 72 fichiers passent de 494 Ko à 119 Ko (76 % de moins, environ 1,6 Ko par logo). Le script équilibre aussi le poids visuel. Il recadre chaque logo sur sa partie visible, puis réduit les logos massifs (TEN, PIT, CHI…) jusqu'à la surface couverte médiane, sans descendre sous 75 % de leur taille. Les logos fins (NYJ, LAC) gardent toute la place de leur boîte. L'écart de surface entre logos passe d'environ 5,6× à environ 3×. Pour les régénérer après `fetch_logos` : `py -m scripts.resize_logos`. Ce script exige Pillow (`py -m pip install pillow`), dont ni l'app ni l'Action n'ont besoin, puisque les fichiers sont versionnés.
+  - **Petits logos** : les grands logos de 128 px servent aux en-têtes d'un match et d'un effectif ; partout ailleurs, on utilise des versions de 48 px (`logos/48/` et `logos/48/dark/`), qui suffisent pour un écran haute densité. Avec une palette de 256 couleurs, les 72 fichiers passent de 494 Ko à 119 Ko (76 % de moins, environ 1,6 Ko par logo). Le script équilibre aussi le poids visuel. Il recadre chaque logo sur sa partie visible, puis réduit les logos massifs (TEN, PIT, CHI…) jusqu'à la surface couverte médiane, sans descendre sous 75 % de leur taille. Les logos fins (NYJ, LAC) gardent toute la place de leur boîte. L'écart de surface entre logos passe d'environ 5,6× à environ 3×. Pour les régénérer après `fetch_logos` : `py -m scripts.resize_logos`. Ce script exige Pillow (`py -m pip install pillow`), dont ni l'app ni l'Action n'ont besoin, puisque les fichiers sont versionnés.
   - **Logos des universités** (onglet Effectifs) : logos ESPN des équipes universitaires, la même famille que les logos NFL. La liste vient de l'API publique d'ESPN (`site.api.espn.com/…/college-football/teams`, sans clé) et les images de son CDN, en 48 px. Ils sont rangés dans `app/static/logos/college/<id ESPN>.png`, avec une version sombre dans `logos/college/dark/` quand c'est utile.
     - **Correspondance des noms** : le nom nflverse normalisé (minuscules, sans accents ni ponctuation, sans « University ») est comparé aux noms ESPN. Un nom qui désigne plusieurs équipes n'est jamais choisi tout seul. Les cas ambigus ou mal orthographiés (Miami et Miami (Ohio), USC, Texas, N.C. State, Mississippi = Ole Miss, anciens noms…) sont dans [`app/data/college_logos.toml`](app/data/college_logos.toml), avec `false` pour une université volontairement sans logo. Le résultat est écrit dans `app/data/college_logos.json`, que l'app lit.
     - **Recadrage** : chaque logo est téléchargé en 128 px puis traité comme les petits logos NFL (`fit_square` de `scripts/resize_logos.py`). Il est recadré sur sa partie visible, car les marges transparentes d'ESPN varient beaucoup d'une université à l'autre, puis son poids visuel est équilibré et il est centré dans un carré de 48 px.

@@ -1,199 +1,334 @@
-// NFL Gameday — animations (Motion, https://motion.dev, vendor/motion.js).
+// NFL Gameday — mouvements et gestes (Motion, https://motion.dev, vendor/motion.js).
 //
-// Style voulu : discret. Fondus courts (200 à 400 ms), léger glissement,
-// aucun rebond. Tout est optionnel : si Motion n'est pas chargé, ou si
-// l'utilisateur a demandé moins d'animations (prefers-reduced-motion),
-// chaque fonction se contente de ne rien faire et le contenu s'affiche tel quel.
+// Principes : tout part de la position affichée, garde la vitesse du doigt et
+// peut être interrompu. Ressorts sans rebond ; léger rebond seulement après un
+// geste lancé. Avec prefers-reduced-motion (ou sans Motion), plus aucun
+// déplacement : un fondu court, ou rien.
 //
 // API exposée à app.js (window.GamedayAnim) :
-//   leave(el)     avant un changement de page : fondu sortant de la zone
-//   show(el)      chargement long : réaffiche la zone et son message
-//   enter(el)     après le rendu final d'une page : fondu entrant, cascade
-//                 des cartes, compteurs sur les scores et les stats, survol
+//   enter(el, dir)    entrée d'une page (1 : détail, -1 : retour, 0 : fondu)
+//   detach(el)        retour : l'ancienne page repart vers la droite
+//   pager(el, opts)   glissement horizontal entre deux semaines
+//   sheet(opts)       feuille qui monte du bas (panneau centré sur bureau)
 "use strict";
 
 (function () {
   const M = window.Motion;
-  const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-  const reduced = () => !M || !!mq?.matches;
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const wide = window.matchMedia("(min-width: 800px)");
+  const reduced = () => !M || mq.matches;
 
-  // Motion lui-même : animations coupées si l'utilisateur le demande,
-  // y compris quand le réglage change pendant que la page est ouverte.
-  const syncGlobal = () => { if (M?.MotionGlobalConfig) M.MotionGlobalConfig.skipAnimations = !!mq?.matches; };
-  syncGlobal();
-  mq?.addEventListener?.("change", syncGlobal);
+  const EDGE = 24;   // bords laissés au geste retour d'Android
+  const SLOP = 10;   // déplacement avant de choisir une direction
 
-  const EASE = [0.25, 0.1, 0.25, 1]; // ease-out doux, sans dépassement
-  const T = { out: 0.15, in: 0.25, card: 0.32, count: 0.4, hover: 0.2 };
-  const STEP = 0.04;     // décalage entre deux cartes de la cascade
-  const MAX_DELAY = 0.3; // une longue liste ne fait pas attendre
-
-  // Sélecteurs : cartes révélées en cascade, valeurs comptées.
-  const CARDS = ".game, .card, .totals-group";
-  const COUNTED = ".score, .sb-score, .quarters td, .team-stats td, .stat-cells dd";
-
-  // Nettoyage des observateurs et gestes de la page précédente.
-  let cleanups = [];
-  function reset() {
-    cleanups.forEach((stop) => { try { stop(); } catch { /* déjà arrêté */ } });
-    cleanups = [];
-  }
-
-  // --- Compteurs ------------------------------------------------------
-  // Largeurs finales mesurées en une seule passe (lectures groupées avant
-  // toute écriture, pour ne pas recalculer la mise en page à chaque carte).
-  let widths = new Map();
-  function measure(view) {
-    widths = new Map([...view.querySelectorAll(COUNTED)].map((el) => [el, el.getBoundingClientRect().width]));
-  }
-
-  // Nombres au format français, tels que les produit app.js : 27, 4,5,
-  // 1 234 (espace fine insécable). « 23/35 » donne deux nombres.
-  const NUM_RE = /\d{1,3}(?:[   ]\d{3})+(?:,\d+)?|\d+(?:,\d+)?/g;
-
-  function parseNum(s) {
-    const decimals = s.includes(",") ? s.split(",")[1].length : 0;
-    return {
-      value: Number(s.replace(/[   ]/g, "").replace(",", ".")),
-      fmt: new Intl.NumberFormat("fr-FR", {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-        useGrouping: /[   ]/.test(s),
-      }),
-    };
-  }
-
-  // Prépare les valeurs comptées d'un bloc : chaque nœud texte contenant des
-  // nombres est découpé en morceaux, puis affiché à zéro. Renvoie une
-  // fonction qui anime de 0 à la valeur finale, ou null s'il n'y a rien.
-  function prepareCount(root) {
-    const els = [...root.querySelectorAll(COUNTED)];
-    if (root.matches?.(COUNTED)) els.unshift(root);
-    const nodes = [];
-    for (const el of els) {
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      const found = [];
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        const text = n.nodeValue;
-        const parts = [];
-        let last = 0;
-        for (const m of text.matchAll(NUM_RE)) {
-          parts.push(text.slice(last, m.index), parseNum(m[0]));
-          last = m.index + m[0].length;
-        }
-        if (parts.length) { parts.push(text.slice(last)); found.push({ node: n, parts, final: text }); }
-      }
-      if (!found.length) continue;
-      // Largeur figée pendant le comptage : « 0 » puis « 27 » ne doit pas
-      // faire bouger les colonnes ni le tableau de score.
-      const w = widths.get(el);
-      if (w) el.style.minWidth = `${w}px`;
-      nodes.push({ el, found });
+  // --- Outils -----------------------------------------------------------
+  // Ressort sur un nombre. velocity : px/s, repris du geste.
+  function spring(from, to, { velocity = 0, bounce = 0, duration = 0.35, onUpdate, onComplete }) {
+    if (reduced() || Math.abs(from - to) < 0.5) {
+      onUpdate(to);
+      onComplete?.();
+      return null; // déjà arrivé : rien à interrompre
     }
-    if (!nodes.length) return null;
+    return M.animate(from, to, { type: "spring", bounce, duration, velocity, onUpdate, onComplete });
+  }
 
-    const paint = (p) => {
-      for (const { found } of nodes) {
-        for (const f of found) {
-          f.node.nodeValue = f.parts.map((x) => (typeof x === "string" ? x : x.fmt.format(x.value * p))).join("");
-        }
+  const fadeIn = (el, ms = 180) => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "ease-out" });
+
+  // Point d'arrivée d'un geste lancé (décélération du défilement).
+  const project = (v, d = 0.998) => (v / 1000) * d / (1 - d);
+  // Résistance progressive au-delà d'une limite.
+  const rubber = (over, size, c = 0.55) => (over * size * c) / (size + c * Math.abs(over));
+
+  // Vitesse sur les 100 dernières millisecondes.
+  function tracker() {
+    let pts = [];
+    return {
+      add(p) {
+        const t = performance.now();
+        pts.push({ p, t });
+        pts = pts.filter((q) => t - q.t < 100);
+      },
+      velocity() {
+        const now = performance.now();
+        const live = pts.filter((q) => now - q.t < 100);
+        if (live.length < 2) return 0;
+        const a = live[0], b = live[live.length - 1];
+        return b.t > a.t ? ((b.p - a.p) / (b.t - a.t)) * 1000 : 0;
+      },
+    };
+  }
+
+  // Après un geste, le clic émis par le navigateur ne doit pas ouvrir la ligne.
+  function swallowClick() {
+    const stop = (e) => { e.preventDefault(); e.stopPropagation(); };
+    window.addEventListener("click", stop, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 60);
+  }
+
+  // --- Pages --------------------------------------------------------------
+  function enter(el, dir = 0) {
+    if (reduced() || !dir) { fadeIn(el); return; }
+    el.animate(
+      [{ opacity: 0, transform: `translateX(${dir > 0 ? 40 : -16}px)` }, { opacity: 1, transform: "none" }],
+      { duration: 320, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+    );
+  }
+
+  // Sort le contenu actuel de el dans un calque fixe ; la fonction renvoyée le
+  // fait glisser vers la droite, d'où il était arrivé.
+  function detach(el) {
+    if (reduced() || !el.childElementCount) return null;
+    const r = el.getBoundingClientRect();
+    const layer = document.createElement("div");
+    layer.className = "page-exit";
+    layer.inert = true;
+    layer.setAttribute("aria-hidden", "true");
+    Object.assign(layer.style, { top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px` });
+    layer.append(...el.childNodes);
+    document.body.append(layer);
+    return () => {
+      layer.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(35%)" }],
+        { duration: 260, easing: "cubic-bezier(0.3, 0, 0.6, 1)", fill: "forwards" })
+        .finished.then(() => layer.remove(), () => layer.remove());
+    };
+  }
+
+  // --- Semaines : glissement --------------------------------------------
+  // root contient la page courante (.week-body). Pendant le geste, la semaine
+  // voisine est posée à côté (ghost) et suit le doigt avec elle.
+  //   neighbor(dir)  HTML de la voisine (dir 1 : suivante), ou null au bout
+  //   onIntent(dir)  destination choisie (0 : on revient), avant l'arrivée
+  //   onCommit(dir)  arrivée : la voisine est devenue la page courante
+  //   top()          haut de page visible, pour aligner la voisine
+  function pager(root, { neighbor, onIntent, onCommit, top }) {
+    const page = root.querySelector(".week-body");
+    let x = 0, ghost = null, run = null, target = 0, drag = null;
+    const width = () => root.clientWidth;
+
+    function drop() { ghost?.el.remove(); ghost = null; }
+
+    function setGhost(dir) {
+      if (ghost?.dir === dir) return;
+      drop();
+      const html = neighbor(dir);
+      if (html === null) return;
+      const el = document.createElement("div");
+      el.className = "week-body is-ghost";
+      el.inert = true;
+      el.setAttribute("aria-hidden", "true");
+      el.style.top = `${top()}px`;
+      el.innerHTML = html;
+      root.append(el);
+      ghost = { dir, el };
+    }
+
+    function setX(v) {
+      x = v;
+      if (v) setGhost(v < 0 ? 1 : -1);
+      page.style.transform = v ? `translateX(${v}px)` : "";
+      if (ghost) ghost.el.style.transform = `translateX(${v + ghost.dir * width()}px)`;
+    }
+
+    function rest() { setX(0); drop(); run = null; target = 0; }
+
+    function commit() {
+      const dir = target;
+      const html = ghost?.el.innerHTML;
+      if (html !== undefined) page.innerHTML = html;
+      rest();
+      onCommit(dir);
+      if (reduced()) fadeIn(page);
+    }
+
+    function settle(dir, velocity = 0) {
+      target = dir;
+      onIntent(dir);
+      run = spring(x, -dir * width(), {
+        velocity, onUpdate: setX, onComplete: () => (dir ? commit() : rest()),
+      });
+    }
+
+    // Une arrivée en cours est terminée tout de suite avant la suivante.
+    function finish() {
+      if (!run) return;
+      run.stop();
+      if (target) commit(); else rest();
+    }
+
+    root.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" || !e.isPrimary) return;
+      if (e.clientX < EDGE || e.clientX > window.innerWidth - EDGE) return;
+      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, base: x, track: tracker(), locked: false };
+      if (run) { // page attrapée en plein mouvement : elle s'arrête sous le doigt
+        run.stop();
+        run = null;
+        drag.locked = true;
+        root.setPointerCapture(e.pointerId);
       }
-    };
-    const finish = () => {
-      for (const { el, found } of nodes) {
-        for (const f of found) f.node.nodeValue = f.final;
-        el.style.minWidth = "";
+      drag.track.add(e.clientX);
+    });
+
+    root.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.track.add(e.clientX);
+      if (!drag.locked) {
+        const dx = Math.abs(e.clientX - drag.x0), dy = Math.abs(e.clientY - drag.y0);
+        if (dy > SLOP && dy >= dx) { drag = null; return; }
+        if (dx < SLOP) return;
+        drag.locked = true;
+        drag.x0 = e.clientX; // le mouvement commence ici, sans saut
+        root.setPointerCapture(e.pointerId);
       }
-    };
-    paint(0);
-    return (delay = 0) => {
-      const a = M.animate(0, 1, { duration: T.count, delay, ease: EASE, onUpdate: paint });
-      a.then(finish, finish);
-      cleanups.push(finish); // page quittée en plein comptage : valeurs finales
-    };
-  }
-
-  // --- Cascade des cartes ---------------------------------------------
-  // Chaque carte apparaît quand elle entre à l'écran. Les cartes qui entrent
-  // ensemble (celles visibles au chargement, ou une rangée au défilement)
-  // sont décalées les unes des autres.
-  let batch = 0, batchFrame = 0;
-  function nextDelay() {
-    if (!batchFrame) batchFrame = requestAnimationFrame(() => { batch = 0; batchFrame = 0; });
-    return Math.min(batch++ * STEP, MAX_DELAY);
-  }
-
-  function revealCard(el) {
-    el.style.opacity = "0";
-    el.style.transform = "translateY(8px)";
-    const stop = M.inView(el, () => {
-      // Mise à zéro seulement maintenant : une carte encore hors écran garde
-      // ses vraies valeurs (recherche dans la page, impression).
-      const count = prepareCount(el);
-      const delay = nextDelay();
-      M.animate(el, { opacity: [0, 1], transform: ["translateY(8px)", "none"] },
-        { duration: T.card, delay, ease: EASE })
-        // Motion réécrit la valeur finale en style inline après sa promesse :
-        // on la retire à l'image suivante, pour ne pas laisser la carte (et ses
-        // portraits) sur un calque composité avec une transformation résiduelle.
-        .then(() => requestAnimationFrame(() => el.style.removeProperty("transform")));
-      count?.(delay + 0.05);
-      stop?.();
-    }, { amount: 0.15 });
-    cleanups.push(() => { stop?.(); el.style.opacity = ""; el.style.transform = ""; });
-  }
-
-  // --- Survol -----------------------------------------------------------
-  // Cartes de match : les logos grossissent à peine, les équipes glissent
-  // de 3 px (le fond de la carte change en CSS). Motion ignore les survols
-  // émulés par le tactile.
-  function hoverGames(view) {
-    const games = view.querySelectorAll(".game");
-    if (!games.length) return;
-    const stop = M.hover(games, (el) => {
-      const logos = el.querySelectorAll(".team-logo");
-      const teams = el.querySelector(".game-teams");
-      M.animate(logos, { scale: 1.1 }, { duration: T.hover, ease: EASE });
-      if (teams) M.animate(teams, { x: 3 }, { duration: T.hover, ease: EASE });
-      return () => {
-        M.animate(logos, { scale: 1 }, { duration: T.hover, ease: EASE });
-        if (teams) M.animate(teams, { x: 0 }, { duration: T.hover, ease: EASE });
-      };
+      const v = drag.base + e.clientX - drag.x0;
+      const end = v && neighbor(v < 0 ? 1 : -1) === null;
+      setX(end ? rubber(v, width()) : v);
     });
-    cleanups.push(stop);
+
+    const release = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const { locked, track } = drag;
+      drag = null;
+      if (!locked) return;
+      if (e.type === "pointerup") swallowClick();
+      const v = e.type === "pointerup" ? track.velocity() : 0;
+      const land = x + project(v);
+      let dir = 0;
+      if (Math.sign(land) === Math.sign(x) && Math.abs(land) > width() * 0.4) dir = x < 0 ? 1 : -1;
+      if (dir && neighbor(dir) === null) dir = 0;
+      settle(dir, v);
+    };
+    root.addEventListener("pointerup", release);
+    root.addEventListener("pointercancel", release);
+
+    return {
+      go(dir) {
+        finish();
+        if (neighbor(dir) !== null) settle(dir);
+      },
+      finish,
+      // Données de la voisine arrivées pendant le geste.
+      refresh() { if (ghost) { const h = neighbor(ghost.dir); if (h !== null) ghost.el.innerHTML = h; } },
+    };
   }
 
-  // --- Transitions entre les vues ---------------------------------------
+  // --- Feuille ------------------------------------------------------------
+  // onClosed : appelé quand elle s'est refermée d'elle-même (geste, voile,
+  // bouton, Échap), pour que app.js remette l'historique en phase.
+  function sheet({ title, html, onClosed }) {
+    const opener = document.activeElement;
+    const root = document.createElement("div");
+    root.className = "sheet-root";
+    root.innerHTML = `
+      <div class="scrim"></div>
+      <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1">
+        <div class="sheet-grab" aria-hidden="true"></div>
+        <header class="sheet-head"><h2 id="sheet-title"></h2><button type="button" class="text-btn" data-close>Fermer</button></header>
+        <div class="sheet-body">${html}</div>
+      </section>`;
+    root.querySelector("h2").textContent = title;
+    const behind = [...document.body.children].filter((el) => !el.inert && el.tagName !== "SCRIPT");
+    behind.forEach((el) => { el.inert = true; });
+    document.body.append(root);
+    const panel = root.querySelector(".sheet"), scrim = root.querySelector(".scrim"), body = root.querySelector(".sheet-body");
+    const centered = wide.matches || reduced();
+    const H = panel.offsetHeight;
+    let y = H, run = null, gone = false, popped = false, drag = null;
 
-  // Fondu sortant de la zone qui va changer (la vue, ou seulement la liste
-  // des matchs). Elle garde sa place dans la page : pas de saut de hauteur.
-  async function leave(view) {
-    reset();
-    if (reduced() || !view.childElementCount) return;
-    // Les contrôles Motion ont un then() mais pas de catch() : await suffit.
-    try { await M.animate(view, { opacity: 0 }, { duration: T.out, ease: EASE }); } catch { /* annulé */ }
-  }
+    const setY = (v) => {
+      y = v;
+      panel.style.transform = centered ? "" : `translateY(${v}px)`;
+      scrim.style.opacity = String(Math.max(0, Math.min(1, 1 - v / H)));
+    };
 
-  // Chargement long : la zone réapparaît avec son message « Chargement… ».
-  function show(view) {
-    if (reduced()) { view.style.opacity = ""; return; }
-    M.animate(view, { opacity: 1 }, { duration: T.in, ease: EASE });
-  }
+    function remove() {
+      if (gone) return;
+      gone = true;
+      root.remove();
+      release();
+      if (!popped) { popped = true; onClosed(); }
+    }
+    let released = false;
+    function release() { // la page derrière redevient utilisable
+      if (released) return;
+      released = true;
+      behind.forEach((el) => { el.inert = false; });
+      document.removeEventListener("keydown", onKey);
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    }
 
-  function enter(view) {
-    if (reduced()) { view.style.opacity = ""; return; }
-    reset();
-    measure(view);
-    M.animate(view, { opacity: [0, 1] }, { duration: T.in, ease: EASE });
-    // Valeurs hors cartes (tableau de score, stats d'équipe) : comptées dès
-    // qu'elles sont visibles.
-    view.querySelectorAll(".game-head, .team-stats").forEach((block) => {
-      const stop = M.inView(block, () => { prepareCount(block)?.(0.05); stop?.(); }, { amount: 0.2 });
-      cleanups.push(() => stop?.());
+    function open(velocity = 0, bounce = 0) {
+      run?.stop();
+      if (centered) {
+        setY(0);
+        fadeIn(scrim);
+        if (reduced()) fadeIn(panel);
+        else panel.animate([{ opacity: 0, transform: "scale(0.96)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+        return;
+      }
+      run = spring(y, 0, { velocity, bounce, onUpdate: setY, onComplete: () => { run = null; } });
+    }
+
+    function close(velocity = 0) {
+      run?.stop();
+      if (centered) {
+        const o = { duration: 160, easing: "ease-in", fill: "forwards" };
+        scrim.animate([{ opacity: 1 }, { opacity: 0 }], o);
+        panel.animate([{ opacity: 1 }, { opacity: 0 }], o).finished.then(remove, remove);
+        return;
+      }
+      run = spring(y, H, { velocity, duration: 0.3, onUpdate: setY, onComplete: remove });
+    }
+
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    document.addEventListener("keydown", onKey);
+    scrim.addEventListener("click", () => close());
+    root.querySelector("[data-close]").addEventListener("click", () => close());
+
+    // Tirer vers le bas : toute la feuille si son contenu tient, sinon l'en-tête.
+    const fits = body.scrollHeight <= body.clientHeight + 1;
+    panel.classList.toggle("is-fixed", fits);
+    panel.addEventListener("pointerdown", (e) => {
+      if (centered || e.pointerType === "mouse" && e.button !== 0) return;
+      if (!fits && body.contains(e.target)) return;
+      drag = { id: e.pointerId, y0: e.clientY, base: y, track: tracker(), locked: false };
+      if (run) { run.stop(); run = null; drag.locked = true; panel.setPointerCapture(e.pointerId); }
+      drag.track.add(e.clientY);
     });
-    view.querySelectorAll(CARDS).forEach(revealCard);
-    hoverGames(view);
+    panel.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.track.add(e.clientY);
+      if (!drag.locked) {
+        if (Math.abs(e.clientY - drag.y0) < SLOP) return;
+        drag.locked = true;
+        drag.y0 = e.clientY;
+        panel.setPointerCapture(e.pointerId);
+      }
+      const v = drag.base + e.clientY - drag.y0;
+      setY(v < 0 ? rubber(v, H) : v);
+    });
+    const up = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const { locked, track } = drag;
+      drag = null;
+      if (!locked) return;
+      if (e.type === "pointerup") swallowClick();
+      const v = e.type === "pointerup" ? track.velocity() : 0;
+      if (y + project(v) > H / 2) close(v);
+      else open(v, Math.abs(v) > 200 ? 0.2 : 0);
+    };
+    panel.addEventListener("pointerup", up);
+    panel.addEventListener("pointercancel", up);
+
+    setY(H);
+    open();
+    panel.focus({ preventScroll: true });
+    return {
+      body,
+      // Fermeture demandée par le bouton retour : l'historique est déjà à jour,
+      // et la page derrière est utilisable sans attendre la fin du mouvement.
+      dismiss() { if (popped) return; popped = true; release(); root.classList.add("is-leaving"); close(); },
+    };
   }
 
-  window.GamedayAnim = { leave, enter, show };
+  window.GamedayAnim = { enter, detach, pager, sheet, reduced };
 })();

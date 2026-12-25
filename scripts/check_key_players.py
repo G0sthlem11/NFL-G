@@ -1,4 +1,4 @@
-"""Affiche les joueurs clés d'un ou plusieurs matchs, avec le détail des scores.
+"""Affiche les joueurs d'un ou plusieurs matchs, avec le détail des scores.
 
 Usage : py -m scripts.check_key_players [game_id ...]
 Sans argument : le dernier match terminé de la saison en cache.
@@ -32,13 +32,13 @@ def show(game_id: str) -> None:
         for p in side.quarterbacks:
             print(f"    {p.team:3} {p.name:24} {n(p.completions)}/{n(p.attempts)}  {n(p.passing_yards)} yds"
                   f"  {n(p.passing_tds)} TD  {n(p.interceptions)} INT")
-        print("  Top offensif  (yds course + yds réc. + 20 × TD)")
+        print("  Attaque  (yds course + yds réc. + 20 × TD)")
         for r in side.offense:
             p = r.player
             print(f"    {r.rank}. {p.team:3} {p.name:24} {p.position or '':3} {r.score:6.1f}"
                   f"   course {n(p.rushing_yards):4}  réc. {n(p.receiving_yards):4}"
                   f"  TD {n(p.rushing_tds) + n(p.receiving_tds)}")
-        print("  Top défensif  (6 INT + 4 sacks + 3 PD + 2 QB hits + 1,5 press. + 1 plaq.)")
+        print("  Défense  (6 INT + 4 sacks + 3 PD + 2 QB hits + 1,5 press. + 1 plaq.)")
         for r in side.defense:
             p = r.player
             press = "—" if p.pressures is None else f"{p.pressures:g}"
