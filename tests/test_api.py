@@ -180,3 +180,11 @@ def test_madden_ratings_only_for_their_season(client, tmp_path, monkeypatch):
     assert client.get("/api/madden").json()["ratings"] == {"P1": 91}
     path.write_text('{"season": 2025, "ratings": {"P1": 91}}', encoding="utf-8")
     assert client.get("/api/madden").json()["ratings"] == {}
+
+
+def test_player_page_shows_current_team_and_ranking_position(client, monkeypatch):
+    p = client.get("/api/players/P1").json()
+    assert (p["teams"], p["slot"]) == (["AAA"], "QB")
+    # Passé chez BBB sans y avoir encore joué.
+    monkeypatch.setattr("app.data.repository.current_teams", lambda rosters: {"P1": "BBB"})
+    assert client.get("/api/players/P1").json()["teams"] == ["AAA", "BBB"]

@@ -245,7 +245,8 @@ class PlayerSeason(BaseModel):
     name: str
     position: str | None = None
     position_group: str | None = None
-    teams: list[str] = []
+    slot: str | None = None  # poste au classement des joueurs (« EDGE »), s'il y figure
+    teams: list[str] = []  # équipes de la saison, l'actuelle en dernier
     headshot_url: str | None = None
     games_played: int = 0
     totals: PlayerLine
