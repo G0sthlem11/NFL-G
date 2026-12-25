@@ -29,10 +29,14 @@ Réglages dans la section ``[rankings]`` de ``key_players.toml``.
    Un joueur sous ``min_games`` matchs joués n'est classé que si le poste n'a
    pas ``top`` joueurs au-dessus (QB, kickers) : il passe alors en fin de
    classement. Égalité : le total, puis le nom et l'identifiant.
+   Un poste peut avoir ses propres réglages (``weights`` et ``min_share`` dans
+   ``[rankings.groups]``) : pour les cornerbacks, un plaquage compte moitié moins
+   et il faut avoir joué la moitié des matchs.
 """
 from __future__ import annotations
 
 import logging
+import math
 
 import polars as pl
 
@@ -161,6 +165,8 @@ def compute_rankings(season: int, stats: pl.DataFrame, snaps: pl.DataFrame, play
              .sort("week"))
     snaps = snaps_with_ids(snaps, players, stats)
     snap_games = set(snaps["game_id"].to_list())
+    # Matchs joués par l'équipe qui en a le plus, pour min_share.
+    team_games = stats.select("team", "game_id").unique().group_by("team").len()["len"].max() or 0
 
     # Postes, toutes sources confondues.
     src: dict[str, dict] = {}
@@ -203,13 +209,16 @@ def compute_rankings(season: int, stats: pl.DataFrame, snaps: pl.DataFrame, play
     for g, spec in groups.items():
         kind = spec["score"]
         side = SNAP_SIDE[kind]
+        section = "defense" if kind == "defense" else "offense" if kind == "offense" else "mvp"
+        gcfg = {**cfg, section: {**cfg[section], **spec.get("weights", {})}}
+        need = max(min_games, math.ceil(team_games * spec.get("min_share", 0)))
         rows: list[RankingRow] = []
         for pid in members[g]:
             prow = by_player[pid]
             total = 0.0
             for r in prow.to_dicts():
                 line = to_player_line(r).model_copy(update={"pressures": press.get((pid, r["game_id"]))})
-                total += _line_score(line, kind, cfg, r["game_id"] in covered)
+                total += _line_score(line, kind, gcfg, r["game_id"] in covered)
             vol, played = volume[side].get(pid, (0, set())) if side else (0, set())
             games = len(played | set(prow["game_id"].to_list()))
             p_total = sum(v for (p, _), v in press.items() if p == pid) if kind == "defense" else None
@@ -217,7 +226,7 @@ def compute_rankings(season: int, stats: pl.DataFrame, snaps: pl.DataFrame, play
             rows.append(RankingRow(
                 rank=0, player_id=pid, name=names[pid], team=current.get(pid) or last["team"],
                 position=as_str(last.get("position")), headshot_url=as_str(last.get("headshot_url")),
-                games=games, snaps=None if side is None else vol, eligible=games >= min_games,
+                games=games, snaps=None if side is None else vol, eligible=games >= need,
                 score_total=round(total, 1), score_avg=round(total / games, 1),
                 totals=_totals(prow, pid, last, p_total),
             ))
@@ -225,6 +234,6 @@ def compute_rankings(season: int, stats: pl.DataFrame, snaps: pl.DataFrame, play
         # Peu de matchs joués : seulement pour compléter un poste qui n'a pas
         # assez de joueurs.
         rows = rows[:max(top, sum(r.eligible for r in rows))]
-        positions.append(PositionRanking(key=g, score=kind,
+        positions.append(PositionRanking(key=g, score=kind, min_games=need,
                                          rows=[r.model_copy(update={"rank": i + 1}) for i, r in enumerate(rows)]))
     return Rankings(season=season, min_games=min_games, top=top, positions=positions)
