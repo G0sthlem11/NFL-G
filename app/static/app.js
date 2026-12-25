@@ -1768,7 +1768,7 @@ function futCard(p, { rating = null, position = p.position, href = null, unit = 
   const flag = FUT_FLAGS[p.player_id] || "us";
   const tag = href ? "a" : "div";
   return `
-    <${tag} class="fut"${href ? ` href="${esc(href)}"` : ' role="img"'} style="--team-card:${esc(futColor(t))}" aria-label="${esc([unit || p.name, unit ? null : position, rating, t?.name].filter(Boolean).join(", "))}">
+    <${tag} class="fut"${href ? ` href="${esc(href)}"` : ' role="img"'} style="--team-card:${esc(futColor(t))};--n:${last.length}" aria-label="${esc([unit || p.name, unit ? null : position, rating, t?.name].filter(Boolean).join(", "))}">
       <div class="fut-in">
         <div class="fut-bg">${unit ? `<img class="fut-crest" src="${esc(t?.logo || "")}" alt="">` : p.headshot_url
           ? `<img class="fut-face" src="${esc(futPortraitUrl(p.headshot_url))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="headshotFallback(this)">`
