@@ -84,11 +84,11 @@ def resolve_group(sources: dict[str, str | None], cfg: dict, codes: dict[str, st
     return None
 
 
-def _snaps_with_ids(snaps: pl.DataFrame, players: pl.DataFrame, stats: pl.DataFrame) -> pl.DataFrame:
+def snaps_with_ids(snaps: pl.DataFrame, players: pl.DataFrame, stats: pl.DataFrame) -> pl.DataFrame:
     """Snaps avec l'identifiant GSIS du joueur : par pfr_id, sinon par nom et
     équipe dans player_stats."""
     if snaps.is_empty():
-        return pl.DataFrame(schema={"game_id": pl.Utf8, "week": pl.Int64, "player_id": pl.Utf8,
+        return pl.DataFrame(schema={"game_id": pl.Utf8, "week": pl.Int64, "player": pl.Utf8, "player_id": pl.Utf8,
                                     "team": pl.Utf8, "position": pl.Utf8, "off": pl.Float64, "def": pl.Float64})
     s = snaps.with_columns(pl.col("team").map_elements(canonical_team, return_dtype=pl.Utf8),
                            pl.col("offense_snaps").fill_null(0).cast(pl.Float64).alias("off"),
@@ -107,7 +107,7 @@ def _snaps_with_ids(snaps: pl.DataFrame, players: pl.DataFrame, stats: pl.DataFr
     if missing.height:
         log.info("Snaps sans identifiant GSIS ignorés : %s", sorted(set(missing["player"].to_list())))
     return (s.filter(pl.col("player_id").is_not_null())
-            .select("game_id", "week", "player_id", "team", "position", "off", "def"))
+            .select("game_id", "week", "player", "player_id", "team", "position", "off", "def"))
 
 
 def _line_score(line: PlayerLine, score: str, cfg: dict, with_pressures: bool) -> float:
@@ -146,7 +146,7 @@ def compute_rankings(season: int, stats: pl.DataFrame, snaps: pl.DataFrame, play
     stats = (stats.filter(pl.col("player_id").is_not_null())
              .with_columns(pl.col("team").map_elements(canonical_team, return_dtype=pl.Utf8))
              .sort("week"))
-    snaps = _snaps_with_ids(snaps, players, stats)
+    snaps = snaps_with_ids(snaps, players, stats)
     snap_games = set(snaps["game_id"].to_list())
 
     # Postes, toutes sources confondues.

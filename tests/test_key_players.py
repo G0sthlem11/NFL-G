@@ -1,4 +1,4 @@
-"""Joueurs clés d'un match, équipe par équipe : QB, top offensif, top défensif, kicker."""
+"""Joueurs d'un match, équipe par équipe : QB, attaque, ligne, défense, kicker."""
 import logging
 
 import polars as pl
@@ -19,8 +19,13 @@ def frame(rows):
     return pl.DataFrame(rows, infer_schema_length=None)
 
 
-def select(rows, pressures=None, config=None, away=AWAY, home=HOME):
-    return select_match_key_players(frame(rows), away, home, pressures, config or DEFAULTS, game_id=GAME)
+def snap(pid, team, position, off=0, deff=0, has_page=True):
+    return {"player_id": pid, "team": team, "name": pid, "position": position, "headshot_url": None,
+            "off": float(off), "def": float(deff), "has_page": has_page}
+
+
+def select(rows, pressures=None, config=None, away=AWAY, home=HOME, snaps=None):
+    return select_match_key_players(frame(rows), away, home, pressures, config or DEFAULTS, game_id=GAME, snaps=snaps)
 
 
 def ids(items):
@@ -72,13 +77,40 @@ def test_offense_ties_break_on_tds_then_yards_then_receptions_then_name():
     assert ids(k.away.offense) == ["A_TD", "D_REC", "B_YARDS", "C_SAME"]
 
 
-def test_top_n_per_team_and_fewer_players_shown_as_is():
+def test_every_player_with_stats_is_listed():
     rows = [row(f"WR{i}", AWAY, "WR", receiving_yards=10 * i) for i in range(1, 9)]
     rows += [row("ONLY_WR", HOME, "WR", receiving_yards=5), row("ONLY_LB", HOME, "LB", def_tackles_solo=1)]
     k = select(rows)
-    assert ids(k.away.offense) == ["WR8", "WR7", "WR6", "WR5", "WR4"]
+    assert ids(k.away.offense) == [f"WR{i}" for i in range(8, 0, -1)]
     assert ids(k.home.offense) == ["ONLY_WR"] and ids(k.home.defense) == ["ONLY_LB"]
     assert k.away.defense == [] and k.home.quarterbacks == [] and k.home.kickers == []
+
+
+def test_players_without_stats_come_from_snaps():
+    k = select(
+        [row("QB1", AWAY, "QB", attempts=30), row("WR1", AWAY, "WR", receiving_yards=20, targets=3),
+         row("LB1", AWAY, "LB", def_tackles_solo=2), row("T_TD", AWAY, "T", receptions=1, receiving_tds=1)],
+        snaps=[snap("QB1", AWAY, "QB", 60), snap("QB2", AWAY, "QB", 4), snap("WR1", AWAY, "WR", 30),
+               snap("FB", AWAY, "FB", 12), snap("WR_BLOCK", AWAY, "WR", 40), snap("T_TD", AWAY, "T", 5),
+               snap("G", AWAY, "G", 64, has_page=False), snap("C", AWAY, "C", 66),
+               snap("LB1", AWAY, "LB", 0, 20), snap("CB", AWAY, "CB", 0, 55),
+               snap("LS", AWAY, "LS", 1), snap("BENCH", AWAY, "WR"), snap("OTHER", "ZZZ", "WR", 50)])
+    assert k.snaps_available is True
+    assert ids(k.away.quarterbacks) == ["QB1", "QB2"]
+    # Avec une stat d'abord (par score), puis les autres (par snaps).
+    assert ids(k.away.offense) == ["T_TD", "WR1", "WR_BLOCK", "FB"]
+    assert ids(k.away.offensive_line) == ["C", "G"]
+    assert [p.has_page for p in k.away.offensive_line] == [True, False]
+    assert ids(k.away.defense) == ["LB1", "CB"] and k.away.defense[1].player.defense_snaps == 55
+    assert k.home.offense == []
+
+
+def test_special_teams_tackles_count_only_for_defenders():
+    rows = [row("LB_ST", HOME, "LB", def_tackles_solo=1), row("WR_ST", HOME, "WR", def_tackles_solo=1),
+            row("P", HOME, "P", def_tackles_solo=1), row("TWO_WAY", HOME, "WR", def_tackles_solo=1, targets=1)]
+    k = select(rows, snaps=[snap("TWO_WAY", HOME, "WR", 30, 25)])
+    assert ids(k.home.defense) == ["TWO_WAY", "LB_ST"] and ids(k.home.offense) == ["TWO_WAY"]
+    assert [r.player.defense_snaps for r in k.home.defense] == [25, 0]  # à égalité, les snaps départagent
 
 
 def test_defense_score_with_pressures():
@@ -147,9 +179,9 @@ def test_empty_match():
 
 def test_config_file_overrides_defaults(tmp_path):
     path = tmp_path / "kp.toml"
-    path.write_text("[offense]\ntop = 2\ntouchdowns = 6\n", encoding="utf-8")
+    path.write_text("[offense]\ntouchdowns = 6\n", encoding="utf-8")
     cfg = load_config(path)
-    assert cfg["offense"]["top"] == 2 and cfg["offense"]["touchdowns"] == 6
+    assert cfg["offense"]["touchdowns"] == 6
     assert cfg["offense"]["rushing_yards"] == 1.0 and cfg["defense"] == DEFAULTS["defense"]
 
 

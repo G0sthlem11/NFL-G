@@ -722,7 +722,9 @@ const nf1 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const num = (v) => (v === null || v === undefined ? "—" : nf1.format(v));
 const ROOF = { outdoors: "En extérieur", dome: "Sous dôme", closed: "Toit fermé", open: "Toit ouvert" };
 
+// Sans aucune stat cette saison, un joueur n'a pas de page : simple nom.
 function playerLink(p) {
+  if (p.has_page === false) return `<span>${esc(p.name)}</span>`;
   return `<a class="player-link" href="#/player/${encodeURIComponent(p.player_id)}">${esc(p.name)}</a>`;
 }
 
@@ -830,15 +832,16 @@ function headshot(p, size = "sm") {
   return `<img class="${cls}" src="${esc(headshotUrl(p.headshot_url, dim * 4))}" width="${dim}" height="${dim}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="headshotFallback(this)">`;
 }
 
-// --- Joueurs clés (app/data/key_players.py) ------------------------------
-const fmtW = (v) => nf1.format(v);
+// --- Joueurs du match (app/data/key_players.py) --------------------------
 const made = (m, a) => (a ? `${m ?? 0}/${a}` : "—");
 
 function qbStats(p) {
+  // Entré sans tenter de passe : ses courses, ou rien.
+  if (!p.attempts) return hasOffense(p) ? offenseStats(p) : "";
   return statCells([
     ["C/A", made(p.completions, p.attempts)], ["Yds", num(p.passing_yards)], ["TD", num(p.passing_tds)],
     ["INT", num(p.interceptions)], ["Sacks", num(p.sacks_suffered)],
-    ["Course", p.carries ? `${p.carries}–${num(p.rushing_yards)}` : "—"],
+    ["Course", p.carries ? (p.rushing_yards < 0 ? `${p.carries} (−${-p.rushing_yards})` : `${p.carries}–${num(p.rushing_yards)}`) : "—"],
   ]);
 }
 
@@ -864,28 +867,33 @@ function kickerStats(p) {
   return statCells([["FG", made(p.fg_made, p.fg_att)], ["Long", p.fg_att ? num(p.fg_long) : "—"], ["XP", made(p.pat_made, p.pat_att)]]);
 }
 
+// Un joueur qui a joué sans rien au tableau n'affiche pas une ligne de zéros.
+const hasOffense = (p) => !!(p.carries || p.targets || p.receptions || p.rushing_yards || p.receiving_yards || p.rushing_tds || p.receiving_tds);
+const hasDefense = (p) => !!(p.tackles || p.sacks || p.def_interceptions || p.passes_defended || p.qb_hits || p.pressures);
+
 const posOf = (p, fallback) => esc(p.position || fallback);
 
-// Ligne de joueur clé : rang éventuel, portrait, nom, poste, points et stats.
-// Toute la ligne mène à la page du joueur.
-function playerRow(p, { rank = null, fallback = "", points = null, stats, mvp }) {
+const snapText = (n) => (n ? `${n} snap${n > 1 ? "s" : ""}` : "");
+
+// Ligne de joueur : portrait, nom, poste, snaps et stats éventuelles.
+// Toute la ligne mène à la page du joueur, s'il en a une.
+function playerRow(p, { fallback = "", snaps = "", stats = "", mvp = false }) {
   return `
     <li class="pl">
       ${headshot(p)}
       <div class="pl-main">
         <p class="pl-name">${playerLink(p)}${mvp ? `<span class="mvp-tag">MVP</span>` : ""}</p>
-        <p class="pl-meta">${[rank ? `N° ${rank}` : "", posOf(p, fallback), points].filter(Boolean).join(" · ")}</p>
+        <p class="pl-meta">${[posOf(p, fallback), snaps].filter(Boolean).join(" · ")}</p>
         ${stats}
       </div>
     </li>`;
 }
 
-// Joueurs clés : une colonne par équipe sur bureau, un sélecteur d'équipe sur
+// Tous les joueurs du match, attaque (avec le kicker) ou défense selon le
+// second sélecteur : une colonne par équipe sur bureau, un sélecteur d'équipe sur
 // mobile. Les catégories des deux équipes partagent les mêmes rangées.
 function keyPlayers(k) {
   if (!k) return "";
-  const wo = k.weights?.offense || {}, wd = k.weights?.defense || {};
-  const pts = (r) => `${fmtW(r.score)} pts`;
   const { away, home } = k;
   const plural = (n, word) => (n > 1 ? `${word}s` : word);
   const most = (key) => Math.max(away[key].length, home[key].length);
@@ -893,21 +901,34 @@ function keyPlayers(k) {
   const isMvp = (p, category) => k.mvp?.category === category && k.mvp.player.player_id === p.player_id;
   const rows = [
     {
+      unit: "offense",
       title: plural(most("quarterbacks"), "Quarterback"),
-      items: (s) => s.quarterbacks.map((p) => playerRow(p, { fallback: "QB", stats: qbStats(p), mvp: isMvp(p, "qb") })),
+      items: (s) => s.quarterbacks.map((p) => playerRow(p, { fallback: "QB", snaps: snapText(p.offense_snaps), stats: qbStats(p), mvp: isMvp(p, "qb") })),
       empty: "Aucune passe tentée.",
     },
     {
-      title: `Top ${wo.top ?? 5} offensif`,
-      items: (s) => s.offense.map((r) => playerRow(r.player, { rank: r.rank, points: pts(r), stats: offenseStats(r.player), mvp: isMvp(r.player, "offense") })),
+      unit: "offense",
+      title: "Coureurs et receveurs",
+      items: (s) => s.offense.map(({ player: p }) => playerRow(p, { snaps: snapText(p.offense_snaps), stats: hasOffense(p) ? offenseStats(p) : "", mvp: isMvp(p, "offense") })),
       empty: "Aucun joueur offensif avec des stats.",
     },
+    ...(k.snaps_available ? [{
+      unit: "offense",
+      title: "Ligne offensive",
+      items: (s) => s.offensive_line.map((p) => playerRow(p, { snaps: snapText(p.offense_snaps) })),
+      empty: "Aucun joueur de ligne.",
+    }] : []),
     {
-      title: `Top ${wd.top ?? 3} défensif`,
-      items: (s) => s.defense.map((r) => playerRow(r.player, { rank: r.rank, points: pts(r), stats: defenseStats(r.player, k.pressures_available), mvp: isMvp(r.player, "defense") })),
+      unit: "defense",
+      title: "Défenseurs",
+      items: (s) => s.defense.map(({ player: p }) => playerRow(p, {
+        snaps: snapText(p.defense_snaps) || (k.snaps_available ? "équipes spéciales" : ""),
+        stats: hasDefense(p) ? defenseStats(p, k.pressures_available) : "", mvp: isMvp(p, "defense"),
+      })),
       empty: "Aucun joueur défensif avec des stats.",
     },
     {
+      unit: "offense",
       title: plural(most("kickers"), "Kicker"),
       items: (s) => s.kickers.map((p) => playerRow(p, { fallback: "K", stats: kickerStats(p), mvp: isMvp(p, "kicker") })),
       empty: "Aucun coup de pied tenté.",
@@ -918,16 +939,18 @@ function keyPlayers(k) {
       <h3 class="kp-side-name">${teamBadge(s.team, { size: 24 })}</h3>
       ${rows.map((r) => {
         const items = r.items(s);
-        return `<h3 class="group-label">${r.title}</h3>
-          ${items.length ? `<ul class="group">${items.join("")}</ul>` : `<p class="group group-empty">${r.empty}</p>`}`;
+        return `<h3 class="group-label" data-unit="${r.unit}">${r.title}</h3>
+          ${items.length ? `<ul class="group" data-unit="${r.unit}">${items.join("")}</ul>` : `<p class="group group-empty" data-unit="${r.unit}">${r.empty}</p>`}`;
       }).join("")}
     </div>`;
   const side = state.kpSide === "home" ? "home" : "away";
+  const unit = state.kpUnit === "defense" ? "defense" : "offense";
   return `
-    <section class="kp" data-show="${side}">
+    <section class="kp" data-show="${side}" data-show-unit="${unit}">
       <div class="kp-head">
-        <h2 class="section-h">Joueurs clés</h2>
+        <h2 class="section-h">Joueurs</h2>
         ${segmented([away, home].map((s, i) => ({ key: i ? "home" : "away", html: teamBadge(s.team, { size: 22 }) })), side, "Équipe")}
+        ${segmented([{ key: "offense", html: "Attaque" }, { key: "defense", html: "Défense" }], unit, "Unité")}
       </div>
       <div class="kp-sides">${team(away, "away")}${team(home, "home")}</div>
     </section>`;
@@ -958,11 +981,13 @@ view.addEventListener("click", (e) => {
   const b = e.target.closest(".kp [data-seg]");
   if (!b) return;
   const kp = b.closest(".kp"), seg = b.closest(".seg");
-  state.kpSide = b.dataset.seg;
-  seg.style.setProperty("--i", state.kpSide === "home" ? 1 : 0);
-  seg.querySelectorAll("[data-seg]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-  kp.dataset.show = state.kpSide;
-  anim.enter(kp.querySelector(`[data-side="${state.kpSide}"]`), 0);
+  const buttons = [...seg.querySelectorAll("[data-seg]")], key = b.dataset.seg;
+  if (b.getAttribute("aria-pressed") === "true") return;
+  seg.style.setProperty("--i", buttons.indexOf(b));
+  buttons.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  if (key === "offense" || key === "defense") kp.dataset.showUnit = state.kpUnit = key;
+  else kp.dataset.show = state.kpSide = key;
+  anim.enter(kp.querySelector(".kp-sides"), 0);
 });
 
 function scoreboard(g) {
@@ -1013,7 +1038,7 @@ async function renderGame(gameId) {
   const g = d.game;
   document.title = `${g.away_team} – ${g.home_team}, ${g.week_label} — NFL Gameday`;
   setBar({ title: `${g.away_team} – ${g.home_team}`, html: barScore(g), back: { href: `#/week/${g.week}`, label: g.week_label } });
-  if (state.kpGame !== g.game_id) { state.kpGame = g.game_id; state.kpSide = "away"; }
+  if (state.kpGame !== g.game_id) { state.kpGame = g.game_id; state.kpSide = "away"; state.kpUnit = "offense"; }
   // Terminé, mais stats des joueurs pas encore publiées : une mention plutôt
   // que des tableaux de « — » et des listes vides.
   const pending = `<p class="group group-empty">Stats en attente de publication. nflverse les publie en général quelques heures après le match ; elles apparaîtront à la prochaine mise à jour.</p>`;

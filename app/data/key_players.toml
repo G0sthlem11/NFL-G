@@ -1,23 +1,21 @@
-# Joueurs clés d'un match : pondérations et tailles des classements.
+# Joueurs d'un match et MVP : pondérations des scores.
 #
 # Modifier une valeur, puis relancer l'app (ou l'export) pour la prendre en
 # compte. La logique qui les utilise est décrite dans app/data/key_players.py.
 
 [offense]
-# Top offensif, les deux équipes confondues, QB exclus (ils ont leur section).
+# Ordre des joueurs offensifs d'une équipe, QB exclus (ils ont leur section).
 # score = yards course + yards réception + 20 × TD (course + réception)
-top = 5
 rushing_yards = 1.0
 receiving_yards = 1.0
 touchdowns = 20.0
 
 [defense]
-# Top défensif, les deux équipes confondues.
+# Ordre des joueurs défensifs d'une équipe.
 # score = 6 × INT + 4 × sacks + 3 × passes défendues + 2 × QB hits
 #         + 1,5 × pressions + 1 × plaquages (solo + assistés)
 # Pressions : stats avancées PFR. Si elles manquent pour un match, le score
 # est calculé sans elles.
-top = 3
 interceptions = 6.0
 sacks = 4.0
 passes_defended = 3.0
@@ -26,12 +24,12 @@ pressures = 1.5
 tackles = 1.0
 
 [mvp]
-# MVP du match : un seul joueur, choisi parmi les joueurs clés de l'équipe
+# MVP du match : un seul joueur, choisi parmi les joueurs de l'équipe
 # gagnante (des deux équipes en cas de match nul).
 #
 # 1. Score brut de chaque catégorie :
 #    QB : 0,4 × yards passe + 15 × TD passe − 20 × INT + yards course + 20 × TD course
-#    offensif et défensif : les scores des tops ci-dessus, tels quels
+#    offensif et défensif : les scores ci-dessus, tels quels
 #    kicker : 3 × FG réussi + 1 × extra point + 1 par FG réussi de 50 yards ou plus
 # 2. Conversion en percentile dans sa catégorie, par rapport au meilleur score
 #    de chaque équipe dans chaque match de la saison (voir key_players.py).

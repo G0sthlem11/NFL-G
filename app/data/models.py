@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_serializer
 
 
 class QuarterScore(BaseModel):
@@ -117,28 +117,44 @@ class PlayerLine(BaseModel):
     pat_att: int | None = None
 
 
+class MatchPlayer(PlayerLine):
+    """Joueur d'un match : sa ligne de stats et ses snaps (PFR).
+
+    Une centaine de joueurs par match : les champs vides ne sont pas envoyés,
+    pour ne pas doubler la taille des fichiers exportés."""
+
+    offense_snaps: int | None = None  # None : snaps inconnus pour ce match
+    defense_snaps: int | None = None
+    has_page: bool = True  # False : aucune stat cette saison, donc pas de page joueur
+
+    @model_serializer(mode="wrap")
+    def _drop_empty(self, handler):
+        return {k: v for k, v in handler(self).items() if v is not None}
+
+
 class RankedPlayer(BaseModel):
-    """Joueur classé (top offensif ou défensif d'un match)."""
+    """Joueur offensif ou défensif d'un match, dans l'ordre d'affichage."""
 
     rank: int
     score: float
-    player: PlayerLine
+    player: MatchPlayer
 
 
 class TeamKeyPlayers(BaseModel):
-    """Joueurs clés d'une équipe pour un match (app/data/key_players.py)."""
+    """Joueurs d'une équipe ayant joué un match (app/data/key_players.py)."""
 
     team: str
-    quarterbacks: list[PlayerLine] = []
+    quarterbacks: list[MatchPlayer] = []
     offense: list[RankedPlayer] = []
+    offensive_line: list[MatchPlayer] = []
     defense: list[RankedPlayer] = []
-    kickers: list[PlayerLine] = []
+    kickers: list[MatchPlayer] = []
 
 
 class Mvp(BaseModel):
     """MVP du match (app/data/key_players.py)."""
 
-    player: PlayerLine
+    player: MatchPlayer
     category: Literal["qb", "offense", "defense", "kicker"]
     score: float  # score brut de sa catégorie
     percentile: float  # rang centile dans sa catégorie (0 à 100)
@@ -146,13 +162,15 @@ class Mvp(BaseModel):
 
 
 class MatchKeyPlayers(BaseModel):
-    """Joueurs clés d'un match, équipe par équipe."""
+    """Joueurs d'un match, équipe par équipe."""
 
     away: TeamKeyPlayers
     home: TeamKeyPlayers
     mvp: Mvp | None = None
     # False : PFR ne couvre pas ce match, le score défensif ignore les pressions.
     pressures_available: bool = False
+    # False : snaps pas encore publiés, seuls les joueurs avec une stat sont listés.
+    snaps_available: bool = False
     # Pondérations utilisées (key_players.toml), pour les afficher telles quelles.
     weights: dict[str, dict[str, float]] = {}
 
