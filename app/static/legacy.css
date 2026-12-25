@@ -1,0 +1,346 @@
+/* PROVISOIRE : styles des pages pas encore refaites (Classement, Effectifs,
+   Effectif, Joueurs, Joueur). À supprimer quand elles passent au nouveau design. */
+:root {
+  --paper: var(--bg); --ink: var(--text); --ink-2: var(--text); --muted: var(--text-2);
+  --rule: var(--line); --rule-strong: var(--line); --win: var(--text); --loss: var(--text-2);
+  --font-display: inherit; --font-text: inherit;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
+}
+/* --- Tableaux --------------------------------------------------------- */
+table { border-collapse: collapse; }
+th, td { padding: 7px 0 7px 16px; font-weight: 400; }
+th:first-child, td:first-child { padding-left: 0; }
+td { text-align: right; }
+
+
+.block { margin-top: 56px; }
+
+.section-title {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 28px;
+  letter-spacing: -0.01em;
+}
+.kp-sub {
+  margin: 28px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.headshot {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  /* Image déjà recadrée sur le visage par le CDN : centrage simple. */
+  object-fit: cover;
+  object-position: center;
+  background: var(--rule);
+}
+.headshot.is-empty { display: inline-block; overflow: hidden; color: var(--muted); }
+.headshot.is-empty svg { display: block; width: 100%; height: 100%; fill: currentColor; opacity: 0.45; }
+
+.stat-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
+  gap: 4px 8px;
+  margin: 10px 0 0;
+}
+.stat-cells div { min-width: 0; }
+.stat-cells dt { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.stat-cells dd { margin: 0; font-size: 17px; font-variant-numeric: tabular-nums lining-nums; }
+
+.player-link {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: transparent;
+}
+.player-link:hover { text-decoration-color: currentColor; }
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* --- Classement ------------------------------------------------------- */
+.conference + .conference { margin-top: 64px; }
+
+.standings { width: 100%; margin-top: 28px; font-size: 15px; }
+.standings caption {
+  caption-side: top;
+  text-align: left;
+  padding-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.standings thead th {
+  padding-top: 0;
+  padding-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+  border-bottom: 1px solid var(--rule-strong);
+}
+.standings td { color: var(--ink-2); }
+.standings tbody tr { border-bottom: 1px solid var(--rule); }
+.standings .st-team { text-align: left; white-space: nowrap; width: 40%; }
+.st-team-inner { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.st-abbr { font-family: var(--font-display); font-weight: 500; font-size: 17px; min-width: 2.6em; }
+.standings .st-pct { color: var(--ink); font-weight: 600; }
+.standings .st-streak { color: var(--muted); }
+.standings .is-leader .st-abbr { font-weight: 600; }
+
+@media (max-width: 640px) {
+  .standings .opt { display: none; }
+  .standings .st-team { width: auto; }
+}
+
+/* --- Page joueur ------------------------------------------------------ */
+.link-plain {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.player-head { display: flex; align-items: center; gap: 20px; margin-top: 24px; }
+.headshot-lg { width: 84px; height: 84px; }
+.player-name { font-size: clamp(34px, 8vw, 56px); }
+
+.totals-group .kp-sub { margin-top: 20px; }
+.totals-group .stat-cells { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px 16px; max-width: 720px; }
+.totals-group .stat-cells dd { font-family: var(--font-display); font-size: 24px; }
+
+.table-scroll { overflow-x: auto; margin-top: 8px; }
+.game-log { width: 100%; font-size: 15px; white-space: nowrap; }
+.game-log thead th {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+  padding-bottom: 6px;
+}
+.game-log thead tr:last-child th { border-bottom: 1px solid var(--rule-strong); }
+.game-log .grp-row th { text-align: left; padding-bottom: 2px; letter-spacing: 0.06em; text-transform: uppercase; padding-left: 28px; }
+.game-log thead tr:last-child th:nth-child(-n+3) { text-align: left; }
+.game-log tbody th { text-align: left; }
+.game-log tbody th a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: transparent; }
+.game-log tbody th a:hover { text-decoration-color: currentColor; }
+.game-log tbody tr { border-bottom: 1px solid var(--rule); }
+.game-log td { color: var(--ink-2); }
+.game-log .gl-opp, .game-log .gl-res { text-align: left; }
+.game-log .gl-res.is-V { color: var(--ink); }
+.game-log .grp-start { padding-left: 28px; }
+
+/* Fiches QB, offensif, défensif : logo adverse, résultat en couleur, blocs
+   « Passe » / « Réception » / « Course » séparés par un filet vertical. */
+.game-log-key .grp-start { padding-left: 18px; border-left: 1px solid var(--rule); }
+.game-log-key .grp-row th.grp-start { padding-left: 18px; }
+.game-log-key td:last-child, .game-log-key th:last-child { padding-right: 2px; }
+.game-log-key .gl-res.is-V { color: var(--win); }
+.game-log-key .gl-res.is-D { color: var(--loss); }
+.game-log-key .gl-res.is-N { color: var(--muted); }
+.gl-opp { white-space: nowrap; }
+/* Marge avant le filet d'un bloc : le dernier chiffre ne colle pas au trait. */
+.game-log-key :is(td, th):has(+ .grp-start), .rankings :is(td, th):has(+ .grp-start) { padding-right: 14px; }
+.gl-ha { display: inline-block; min-width: 1.7em; font-size: 13px; color: var(--muted); }
+.totals-row { display: flex; flex-wrap: wrap; gap: 0 48px; }
+.totals-row .totals-group { flex: 0 1 auto; }
+.totals-row .stat-cells { display: flex; flex-wrap: wrap; gap: 6px 32px; }
+
+/* --- Classements par poste -------------------------------------------- */
+.rk-strip { margin-top: 24px; }
+.rk-strip a { min-width: 44px; }
+.rk-tools { display: flex; justify-content: flex-end; margin-top: 14px; font-size: 14px; color: var(--muted); }
+.rk-toggle { display: flex; gap: 8px; align-items: baseline; }
+.rk-toggle button { color: var(--muted); border-bottom: 1px solid transparent; transition: color 0.2s, border-color 0.2s; }
+.rk-toggle button:hover { color: var(--ink); }
+.rk-toggle button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.rk-toggle span { color: var(--rule); }
+
+.rankings { width: 100%; font-size: 15px; white-space: nowrap; }
+.rankings thead th { font-size: 12px; color: var(--muted); text-align: right; padding-bottom: 6px; }
+.rankings thead tr:last-child th { border-bottom: 1px solid var(--rule-strong); }
+.rankings .grp-row th { text-align: left; padding-bottom: 2px; letter-spacing: 0.06em; text-transform: uppercase; }
+.rankings .grp-start { padding-left: 18px; border-left: 1px solid var(--rule); }
+.rankings tbody tr { border-bottom: 1px solid var(--rule); cursor: pointer; transition: background-color 0.2s; }
+.rankings tbody tr:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.rankings td { color: var(--ink-2); padding-top: 5px; padding-bottom: 5px; }
+.rankings td, .rankings th { padding-left: 12px; }
+.rankings tr > :first-child { padding-left: 4px; }
+.rankings tr > :last-child { padding-right: 4px; }
+.rankings .rk-name, .rankings .rk-team, .rankings .rk-photo { text-align: left; }
+.rankings thead .rk-name, .rankings thead .rk-team { text-align: left; }
+.rankings .rk-rank { color: var(--muted); width: 2.2em; }
+.rankings .rk-photo { width: 36px; padding-right: 0; }
+.rankings .rk-photo .headshot { display: block; }
+.rankings tbody .rk-name { font-weight: 400; color: var(--ink); }
+.rankings .rk-score { color: var(--ink); font-weight: 600; }
+.rankings tr.is-low td, .rankings tr.is-low th { color: var(--muted); font-weight: 400; }
+.rankings tr.is-low .headshot, .rankings tr.is-low .team-logo { opacity: 0.45; }
+.rk-sort {
+  padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; color: inherit; text-align: inherit; white-space: nowrap;
+}
+.rk-sort:hover { color: var(--ink); }
+.rankings [aria-sort] .rk-sort { color: var(--ink); }
+.rankings [aria-sort="ascending"] .rk-sort::after { content: " ↑"; }
+.rankings [aria-sort="descending"] .rk-sort::after { content: " ↓"; }
+
+@media (max-width: 640px) {
+  .rankings { font-size: 14px; }
+  .rankings td, .rankings th { padding-left: 9px; }
+  .rankings .grp-start { padding-left: 12px; }
+}
+
+/* --- États ------------------------------------------------------------ */
+.state-msg { color: var(--muted); font-style: italic; }
+.state-msg.is-error { color: var(--accent); font-style: normal; }
+
+.back { font-size: 15px; color: var(--ink-2); text-decoration: none; }
+.back:hover { color: var(--ink); }
+
+.colophon .logout { margin-left: 4px; color: var(--muted); }
+.colophon .logout:hover { color: var(--ink); }
+
+/* --- Liens vers les effectifs ----------------------------------------- */
+a.sb-team { color: inherit; text-decoration: none; }
+a.sb-team:hover .sb-name { color: var(--ink); }
+a.st-team-inner { color: inherit; text-decoration: none; }
+a.st-team-inner:hover .st-abbr { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+
+/* --- Effectifs : accueil ---------------------------------------------- */
+.rt-divisions { display: grid; grid-template-columns: 1fr; gap: var(--space-5) 48px; margin-top: var(--space-4); }
+@media (min-width: 640px) { .rt-divisions { grid-template-columns: 1fr 1fr; } }
+.rt-division-name {
+  margin: 0;
+  padding-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--rule-strong);
+}
+.rt-teams { list-style: none; margin: 0; padding: 0; }
+.rt-teams li { border-bottom: 1px solid var(--rule); }
+.rt-team { display: flex; align-items: center; gap: var(--space-3); padding: 9px 0; color: var(--ink); text-decoration: none; }
+.rt-team-name { flex: 1 1 auto; min-width: 0; font-family: var(--font-display); font-size: 18px; font-weight: 400; }
+.rt-team:hover .rt-team-name { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.rt-team-rec { color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums lining-nums; }
+
+/* --- Effectifs : page d'une équipe ------------------------------------ */
+.rt-head { display: flex; align-items: center; gap: 22px; margin-top: 24px; }
+.rt-title { font-size: clamp(34px, 8vw, 56px); }
+.rt-legend { display: flex; align-items: center; gap: 8px; margin: 28px 0 0; font-size: 13px; color: var(--muted); }
+.rt-unit { margin-top: 48px; }
+.rt-count { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); font-size: 13px; margin-left: 4px; }
+
+/* Même grille pour tous les tableaux de la page (QB, RB, WR…) : largeurs
+   fixes par colonne, le nom prend le reste. */
+.roster { width: 100%; margin-top: 24px; font-size: 15px; table-layout: fixed; }
+.rt-c-num { width: 3em; }
+.rt-c-photo { width: 48px; }
+.rt-c-pos { width: 4.2em; }
+.rt-c-age { width: 3.4em; }
+.rt-c-size { width: 4.8em; }
+.rt-c-college { width: 11.5em; }
+.rt-c-draft { width: 8.6em; }
+.roster caption {
+  caption-side: top;
+  text-align: left;
+  padding-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.roster thead th {
+  padding: 0 0 6px 12px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--rule-strong);
+}
+.roster td, .roster tbody th { padding: 5px 0 5px 12px; color: var(--ink-2); text-align: right; white-space: nowrap; }
+.roster tbody tr { border-bottom: 1px solid var(--rule); }
+.roster tr > :first-child { padding-left: 0; }
+.roster .rt-num { text-align: right; color: var(--muted); }
+.roster .rt-photo { padding-right: 0; text-align: left; }
+.roster .rt-photo .headshot { display: block; }
+.roster .rt-name, .roster .rt-pos, .roster .rt-text { text-align: left; }
+.roster .rt-name { font-weight: 400; }
+.roster tbody .rt-name { color: var(--ink); white-space: normal; }
+.roster .rt-college { overflow: hidden; text-overflow: ellipsis; }
+.rt-name-line { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
+.roster tr.is-starter .rt-name { font-weight: 600; }
+.roster tr.is-starter .rt-pos { color: var(--ink); }
+.rt-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  align-self: center;
+}
+.rt-num .rt-dot { margin-right: 6px; vertical-align: 2px; }
+.rt-legend .rt-dot { align-self: auto; }
+.rt-tag { font-size: 12px; font-weight: 400; font-style: italic; color: var(--muted); }
+.rt-muted { color: var(--muted); }
+.rt-meta { display: none; }
+
+/* Section repliée : réserve et équipe d'entraînement. */
+.rt-out summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; list-style: none; }
+.rt-out summary::-webkit-details-marker { display: none; }
+.rt-out summary::before { content: "+"; width: 1em; font-family: var(--font-display); font-size: 24px; color: var(--muted); }
+.rt-out[open] summary::before { content: "−"; }
+.rt-out summary .section-title { margin: 0; }
+.rt-out summary:hover .section-title { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+
+/* Mobile : une liste sur deux lignes (numéro, nom, poste ; puis les détails),
+   sans défilement horizontal. */
+@media (max-width: 800px) {
+  .roster .rt-opt { display: none; }
+  .rt-c-num { width: 2.6em; }
+  .rt-c-photo { width: 46px; }
+  .rt-c-pos { width: 3.6em; }
+  .rt-meta { display: block; margin-top: 1px; font-size: 13px; font-weight: 400; color: var(--muted); line-height: 1.35; }
+  .roster tr.is-starter .rt-meta { font-weight: 400; }
+  .roster td, .roster tbody th { padding-left: 10px; vertical-align: top; }
+  .roster .rt-num, .roster .rt-pos { padding-top: 7px; }
+  .roster .rt-pos { text-align: right; }
+  .roster thead { display: none; }
+  .rt-head { gap: 14px; }
+}
+@media (max-width: 800px) {
+  .rt-out summary { flex-wrap: wrap; }
+  .rt-out summary .section-title { font-size: 24px; }
+}
+
+/* Logos des universités : même principe que .team-badge (taille fixe). */
+.college-badge { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; vertical-align: bottom; }
+.college-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rt-meta .college-badge { gap: 4px; vertical-align: -2px; }
+.rt-meta .college-name { white-space: normal; }
+.rt-meta-college { display: block; }
+.rt-meta-college { height: 18px; line-height: 18px; overflow: hidden; }
+.rt-meta-college .college-badge { display: flex; height: 18px; vertical-align: top; }
+.rt-meta-college .college-name { white-space: nowrap; }
+
+/* --- Données en attente de publication (nflverse) ---------------------- */
+.game-status .is-pending { font-style: italic; color: var(--muted); }
+.stats-pending { margin: 0; padding: 14px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); font-style: italic; color: var(--muted); }
+
+.seg + .page-sub { margin-top: 14px; }

@@ -18,9 +18,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-# Fonds de page, à garder alignés sur --paper dans app/static/styles.css.
-PAPER_LIGHT = "#f7f3ea"
-PAPER_DARK = "#15140f"
+# Fond des surfaces, à garder aligné sur --surface dans app/static/styles.css.
+PAPER_LIGHT = "#ffffff"
+PAPER_DARK = "#1c1c1e"
 
 # Seuil de contraste (rapport WCAG) en dessous duquel un point de couleur se
 # confond avec le fond. 2:1 suffit pour un repère décoratif cerclé d'un filet.

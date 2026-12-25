@@ -31,7 +31,7 @@ def test_dot_color_missing_values():
 
 def test_paper_colors_match_stylesheet():
     css = (ta.LOGO_DIR.parent / "styles.css").read_text(encoding="utf-8").lower()
-    assert f"--paper: {PAPER_LIGHT}" in css and f"--paper: {PAPER_DARK}" in css
+    assert f"--surface: {PAPER_LIGHT}" in css and f"--surface: {PAPER_DARK}" in css
 
 
 def test_logo_path(tmp_path, monkeypatch):

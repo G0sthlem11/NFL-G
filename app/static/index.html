@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>NFL Gameday</title>
   <meta name="description" content="Résultats, statistiques et joueurs clés des matchs NFL de la saison, d'après les données nflverse.">
   <meta name="color-scheme" content="light dark">
@@ -12,17 +12,18 @@
        renverrait la page de connexion. -->
   <link rel="manifest" href="/manifest.webmanifest?v=2" crossorigin="use-credentials">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2">
-  <meta name="theme-color" content="#F5F1E8">
+  <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-title" content="Gameday">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
-  <link rel="stylesheet" href="styles.css?v=37">
+  <!-- legacy.css : provisoire, pages pas encore refaites. -->
+  <link rel="stylesheet" href="legacy.css?v=1">
+  <link rel="stylesheet" href="styles.css?v=38">
 </head>
 <body>
-  <header class="masthead">
-    <div class="masthead-row">
-      <a class="wordmark" href="#/">
+  <header class="topbar" id="topbar">
+    <div class="topbar-row">
+      <div class="topbar-start">
+      <a class="brand" href="#/" data-tab="week" aria-label="NFL Gameday, accueil">
         <svg class="logo" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
           <g fill="currentColor">
             <rect x="20" y="10" width="6" height="48"/>
@@ -34,33 +35,32 @@
         </svg>
         <span>NFL Gameday</span>
       </a>
-      <nav class="nav" aria-label="Navigation principale">
-        <a href="#/" data-nav="week">Matchs</a>
-        <a href="#/standings" data-nav="standings">Équipes</a>
-        <a href="#/rankings" data-nav="rankings">Joueurs</a>
-        <a href="#/rosters" data-nav="rosters">Effectifs</a>
-      </nav>
-    </div>
-    <div class="masthead-meta">
-      <span id="season"></span>
-      <span class="meta-sep" aria-hidden="true">·</span>
-      <span id="updated" aria-live="polite"></span>
-      <button type="button" id="refresh" class="link-button" title="Retélécharger les données nflverse">Actualiser</button>
+      <a class="back-btn" id="back" href="#/" data-back hidden></a>
+      </div>
+      <div class="topbar-title" id="topbar-title" aria-hidden="true"></div>
     </div>
   </header>
+
+  <nav class="tabs" aria-label="Navigation principale">
+    <a href="#/" data-tab="week"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4"/></svg>Matchs</a>
+    <a href="#/standings" data-tab="teams"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7.5 2.6v5.6c0 4.6-3 8.1-7.5 9.8-4.500-1.700-7.500-5.200-7.500-9.800V5.600z"/></svg>Équipes</a>
+    <a href="#/rankings" data-tab="players"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4.200"/><path d="M4 20.500c.8-4 4-6.300 8-6.300s7.200 2.300 8 6.300"/></svg>Joueurs</a>
+  </nav>
 
   <main id="view" tabindex="-1">
     <noscript><p class="state-msg">Cette application a besoin de JavaScript pour afficher les matchs.</p></noscript>
   </main>
 
-  <footer class="colophon">
+  <footer class="foot">
+    <p><span id="season"></span> · <span id="updated" aria-live="polite"></span></p>
     <p>Données <a href="https://github.com/nflverse">nflverse</a>, publiées quelques heures après les matchs. Pas de suivi en direct. Heures de Paris.</p>
+    <button type="button" id="refresh" class="text-btn" title="Retélécharger les données nflverse">Actualiser</button>
   </footer>
 
   <script src="config.js?v=17"></script>
   <!-- Motion (https://motion.dev), copie locale de motion@14.4.0, licence MIT. -->
   <script src="vendor/motion.js?v=14.4.0"></script>
-  <script src="anim.js?v=26"></script>
-  <script src="app.js?v=38"></script>
+  <script src="anim.js?v=27"></script>
+  <script src="app.js?v=39"></script>
 </body>
 </html>
