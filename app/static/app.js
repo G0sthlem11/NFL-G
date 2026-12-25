@@ -1786,6 +1786,7 @@ function futCard(p, { rating = null, position = p.position, href = null, unit = 
 // --- Équipe type (app/data/best.py) ---------------------------------------
 state.bestUnit = "offense";
 state.bestAt = {}; // carte affichée : { "adresse|unité": rang }
+state.bestFlipped = {}; // cartes retournées : { "adresse|unité": Set de rangs }
 
 // Semaine proposée à l'ouverture : la dernière dont tous les matchs sont joués.
 function bestDefaultWeek() {
@@ -1793,20 +1794,42 @@ function bestDefaultWeek() {
   return (weeks.filter((w) => w.finals === w.games).pop() || weeks.pop())?.week ?? null;
 }
 
-const playerCard = (p) => futCard(p, { rating: rating(p), position: p.slot, href: rkHref(p) });
+const playerCard = (p) => futCard(p, { rating: rating(p), position: p.slot });
 
 // La ligne offensive : une carte d'équipe. Madden ne note pas une ligne : la
 // carte n'a pas de note.
 const lineCard = (l) => futCard({ name: teamNick(l.team), team: l.team }, {
-  position: "OL", href: rosterHref(l.team), unit: "Ligne offensive",
+  position: "OL", unit: "Ligne offensive",
 });
 
+const bestStats = (d, unit, p) => (unit === "defense" ? defenseStats(p, d.pressures) : p.slot === "QB" ? qbStats(p) : offenseStats(p));
+const lineStats = (l) => statCells([["Yds course", num(l.rushing_yards)], ["Sacks subis", num(l.sacks)], ["QB hits subis", num(l.qb_hits)]]);
+
+// Dos d'une carte : même fond, assombri, avec les stats.
+const cardBack = (p, sub, stats) => {
+  const t = state.teams.get(p.team);
+  return `
+    <div class="fut" style="--team-card:${esc(futColor(t))}"><div class="fut-in"><div class="fut-bg card-back">
+      <p class="card-back-name">${esc(p.name)}</p>
+      <p class="card-back-sub">${t?.logo ? `<img class="fut-logo" src="${esc(t.logo)}" alt="">` : ""}<span>${sub}</span></p>
+      ${stats}
+    </div></div></div>`;
+};
+
 // Slider : défilement natif, une carte à la fois, les voisines dépassent.
+// Toucher une carte la retourne : portrait devant, stats au dos.
+const bestKey = (unit) => `${currentHash()}|${unit}`;
 function bestCards(d, unit) {
-  const cards = d[unit].map(playerCard);
-  if (unit === "offense" && d.line) cards.push(lineCard(d.line));
+  const cards = d[unit].map((p) => [playerCard(p), cardBack(p, `${esc(p.slot)} · score ${num(p.score)}`, bestStats(d, unit, p))]);
+  if (unit === "offense" && d.line) cards.push([lineCard(d.line), cardBack({ name: teamNick(d.line.team), team: d.line.team }, `Ligne offensive${d.week ? "" : "<br>moyennes par match"}`, lineStats(d.line))]);
+  const flipped = state.bestFlipped[bestKey(unit)];
   return `<div class="cards" data-unit="${unit}">
-    <ul class="card-track">${cards.map((c) => `<li>${c}</li>`).join("")}</ul>
+    <ul class="card-track">${cards.map(([front, back], i) => {
+      const on = !!flipped?.has(i);
+      return `<li><button type="button" class="card-btn${on ? " is-flipped" : ""}"><span class="card-flip">
+        <span class="card-face" aria-hidden="${on}">${front}</span><span class="card-face is-back" aria-hidden="${!on}">${back}</span>
+      </span></button></li>`;
+    }).join("")}</ul>
     <div class="card-nav">
       <button type="button" class="round-btn" data-card-step="-1" aria-label="Carte précédente">${CHEVRON.left}</button>
       <span class="card-count" aria-live="polite">1 / ${cards.length}</span>
@@ -1815,7 +1838,7 @@ function bestCards(d, unit) {
   </div>`;
 }
 
-const cardKey = (track) => `${currentHash()}|${track.closest(".cards").dataset.unit}`;
+const cardKey = (track) => bestKey(track.closest(".cards").dataset.unit);
 const cardStep = (track) => (track.children.length > 1 ? track.children[1].offsetLeft - track.children[0].offsetLeft : 1);
 const cardAt = (track) => Math.max(0, Math.min(track.children.length - 1, Math.round(track.scrollLeft / cardStep(track))));
 
@@ -1830,6 +1853,15 @@ function syncCardNav(track) {
   if (count.textContent !== text) count.textContent = text;
   box.querySelector('[data-card-step="-1"]').disabled = i === 0;
   box.querySelector('[data-card-step="1"]').disabled = i === n - 1;
+}
+
+// Retourne la carte touchée ; une voisine vient en même temps au centre.
+function tapCard(track, i) {
+  const btn = track.children[i].firstElementChild, on = btn.classList.toggle("is-flipped");
+  btn.querySelectorAll(".card-face").forEach((f) => f.setAttribute("aria-hidden", String(f.classList.contains("is-back") !== on)));
+  const flipped = (state.bestFlipped[cardKey(track)] ??= new Set());
+  if (on) flipped.add(i); else flipped.delete(i);
+  if (i !== cardAt(track)) showCard(track, i);
 }
 
 // Remet chaque slider visible sur la carte quittée (retour depuis une fiche,
@@ -1849,34 +1881,11 @@ view.addEventListener("scroll", (e) => {
   syncCardNav(track);
 }, { capture: true, passive: true });
 
-function bestList(d, unit) {
-  const stats = (p) => (unit === "defense" ? defenseStats(p, d.pressures) : p.slot === "QB" ? qbStats(p) : offenseStats(p));
-  return `<ul class="group">${d[unit].map((p) => `
-    <li class="pl">
-      ${headshot(p)}
-      <div class="pl-main">
-        <p class="pl-name">${playerLink(p)}</p>
-        <p class="pl-meta">${teamBadge(p.team, { size: 18 })}<span>${esc(p.slot)} · score ${num(p.score)}</span></p>
-        ${stats(p)}
-      </div>
-    </li>`).join("")}${unit === "offense" && d.line ? `
-    <li class="pl">
-      ${logoPicture(d.line.team, 44)}
-      <div class="pl-main">
-        <p class="pl-name"><a class="player-link" href="${rosterHref(d.line.team)}">${esc(teamNick(d.line.team))}</a></p>
-        <p class="pl-meta">Ligne offensive${d.week ? "" : ", moyennes par match"}</p>
-        ${statCells([["Yds course", num(d.line.rushing_yards)], ["Sacks subis", num(d.line.sacks)], ["QB hits subis", num(d.line.qb_hits)]])}
-      </div>
-    </li>` : ""}</ul>`;
-}
-
 function bestUnits(d) {
   return [["offense", "Attaque"], ["defense", "Défense"]].map(([unit, label]) => `
     <section class="best-unit" data-unit="${unit}">
       <h2 class="section-h">${label}</h2>
       ${bestCards(d, unit)}
-      <h3 class="group-label">Stats complètes</h3>
-      ${bestList(d, unit)}
     </section>`).join("");
 }
 
@@ -1931,11 +1940,9 @@ view.addEventListener("click", (e) => {
     showCard(track, cardAt(track) + Number(step.dataset.cardStep));
     return;
   }
-  // Toucher une carte voisine l'amène au centre ; la carte centrale s'ouvre.
   const li = e.target.closest(".card-track > li");
   if (li) {
-    const track = li.parentElement, i = [...track.children].indexOf(li);
-    if (e.detail && i !== cardAt(track)) { e.preventDefault(); showCard(track, i); }
+    tapCard(li.parentElement, [...li.parentElement.children].indexOf(li));
     return;
   }
   if (e.target.closest("[data-best-weeks]")) {
