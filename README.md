@@ -382,6 +382,15 @@ Il suffit ensuite de commiter `app/data/madden.json` (39 Ko). Le classeur n'est 
 - **Sans note** : un joueur introuvable n'a pas de note. Rien n'est estimé. Avec le classeur de la semaine 6, 2 283 joueurs des effectifs sur 2 624 ont une note.
 - **Autre saison** : les notes d'une saison ne s'affichent pas la saison suivante.
 
+## Drapeaux des joueurs
+
+nflverse ne fournit pas la nationalité. Un joueur a donc le drapeau américain, sauf s'il figure dans `app/static/flags.js` (112 joueurs fin décembre 2026). Les drapeaux sont dans `app/static/flags/`, dessinés en formes simples à la même taille.
+
+- **Sources** : la nationalité donnée par l'introduction de Wikipédia en anglais, croisée avec la citoyenneté et le pays de naissance de Wikidata (joueurs reliés par leur identifiant Pro Football Reference). Le lieu de naissance seul ne suffit jamais : Kyle Hamilton, né en Grèce, est américain.
+- **Double nationalité avec les États-Unis** (« Jamaican-American ») : le drapeau de l'autre pays.
+- **Double nationalité sans les États-Unis** : la citoyenneté indiquée par Wikidata, sinon le pays de naissance (David Ojabo, nigérian et écossais : Nigeria). Les Anglais et les Écossais ont le drapeau britannique.
+- **Ajouter ou corriger un joueur** : une ligne dans `flags.js`, avec l'identifiant de l'adresse de sa page (`#/player/<id>`), et un SVG dans `flags/` si le pays est nouveau. La liste ne se met pas à jour seule : elle est à relire à chaque saison, avec les nouveaux joueurs.
+
 ## Comment sont faits les effectifs
 
 Logique : `app/data/rosters.py`. Deux jeux de données nflverse, en cache comme les autres :
@@ -443,6 +452,7 @@ app/
     styles.css       système de design (variables en tête) et styles des pages
     anim.js          mouvements et gestes (pages, semaines, feuilles), réduits à un fondu si prefers-reduced-motion
     vendor/motion.js Motion 14.4.0 (https://motion.dev, MIT), copie locale
+    flags.js         pays des joueurs étrangers ou à double nationalité
     flags/           drapeaux des cartes joueurs (SVG)
     logos/           logos des équipes (128 px), logos/dark/ pour le thème sombre, logos/48/ en petit,
                      logos/college/ pour les universités (48 px)
@@ -478,7 +488,7 @@ Principes du skill apple-design, en HTML, CSS et JavaScript sans framework. Les 
 - **Navigation** : quatre onglets, Matchs, Équipes, Joueurs et Équipe type, en bas sur mobile et en haut sur bureau. Les pages Match, Effectif et Joueur s'ouvrent par-dessus, avec un bouton retour.
 - **Historique** : ouvrir un détail ajoute une étape ; changer de semaine, de vue ou de poste la remplace. Le bouton retour d'Android ferme d'abord une feuille ouverte, puis revient à la page précédente, à la même position de défilement. Un rechargement garde l'historique de la session.
 - **Composants** (dans `app.js`) : `segmented` (sélecteur à curseur), `openSheet` (feuille qui monte du bas, panneau centré sur bureau), `teamBadge` et `logoImg` (logos), `headshot` (portraits), `statCells` (suite de stats). Les listes sont des groupes `.group`, les tableaux des `.data`.
-- **Carte joueur « Ultimate Team »** (`futCard` dans `app.js`, `.fut` dans `styles.css`) : note et poste en haut à gauche, portrait coupé aux bords de la carte, nom de famille, drapeau et logo. C'est une exception voulue aux règles de design (dégradé et couleur d'équipe en fond), qui ne vaut que pour cette carte. nflverse ne fournit pas la nationalité : le drapeau américain s'affiche par défaut, et les exceptions se saisissent à la main dans `FUT_FLAGS`, avec un SVG dans `app/static/flags/`.
+- **Carte joueur « Ultimate Team »** (`futCard` dans `app.js`, `.fut` dans `styles.css`) : note et poste en haut à gauche, portrait coupé aux bords de la carte, nom de famille, drapeau et logo. C'est une exception voulue aux règles de design (dégradé et couleur d'équipe en fond), qui ne vaut que pour cette carte. Le drapeau vient de `flags.js` (voir « Drapeaux des joueurs »).
   - **Où** : MVP d'un match, page Joueurs, équipe type, en-tête d'un joueur, effectifs sur mobile. Les listes de joueurs d'un match et les tableaux gardent les petits portraits.
   - **Note** : la note générale Madden du joueur (voir « Notes Madden »). Un joueur introuvable dans le classeur n'a pas de note.
 - **Mouvements** (dans `anim.js`, avec Motion) : ressorts qui partent de la position affichée, gardent la vitesse du doigt et peuvent être interrompus.
