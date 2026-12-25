@@ -291,7 +291,7 @@ let pressed = null;
 const unpress = () => { pressed?.classList.remove("is-pressed"); pressed = null; };
 document.addEventListener("pointerdown", (e) => {
   unpress();
-  pressed = e.target.closest("a, button:not(:disabled), .pl");
+  pressed = e.target.closest("a, button:not(:disabled), .pl, tr[data-href]");
   pressed?.classList.add("is-pressed");
 }, { passive: true });
 ["pointerup", "pointercancel", "dragstart"].forEach((t) => document.addEventListener(t, unpress, { passive: true }));
@@ -980,11 +980,8 @@ view.addEventListener("click", (e) => {
   if (e.target.closest("[data-weeks]")) { openWeeks(); return; }
   const b = e.target.closest(".kp [data-seg]");
   if (!b) return;
-  const kp = b.closest(".kp"), seg = b.closest(".seg");
-  const buttons = [...seg.querySelectorAll("[data-seg]")], key = b.dataset.seg;
-  if (b.getAttribute("aria-pressed") === "true") return;
-  seg.style.setProperty("--i", buttons.indexOf(b));
-  buttons.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  if (!pickSegment(b)) return;
+  const kp = b.closest(".kp"), key = b.dataset.seg;
   if (key === "offense" || key === "defense") kp.dataset.showUnit = state.kpUnit = key;
   else kp.dataset.show = state.kpSide = key;
   anim.enter(kp.querySelector(".kp-sides"), 0);
@@ -1049,42 +1046,88 @@ async function renderGame(gameId) {
   paint(`<article class="match">${scoreboard(g)}${body}</article>`);
 }
 
+// --- Conférences : AFC ou NFC sur mobile, les deux sur bureau -------------
+state.conf = "AFC";
+const confSwitch = () => segmented(["AFC", "NFC"].map((c) => ({ key: c, html: c })), state.conf, "Conférence");
+
+// Cadre des deux vues de l'onglet Équipes. conf(c) : contenu d'une conférence.
+function teamsPage(current, sub, conf, tools = "") {
+  return `
+    <header class="page-head"><h1 class="page-title">Équipes</h1></header>
+    ${teamsSwitch(current)}
+    <div class="confs" data-conf="${state.conf}">
+      <div class="conf-switch">${confSwitch()}</div>
+      ${tools}
+      ${["AFC", "NFC"].map((c) => `<section class="conf" data-c="${c}"><h2 class="section-h">${c}</h2><div class="conf-grid">${conf(c)}</div></section>`).join("")}
+    </div>
+    <p class="note">${sub}</p>`;
+}
+
+// Fait glisser le curseur d'un sélecteur vers le bouton b.
+function pickSegment(b) {
+  const seg = b.closest(".seg"), buttons = [...seg.querySelectorAll("[data-seg]")];
+  if (b.getAttribute("aria-pressed") === "true") return false;
+  seg.style.setProperty("--i", buttons.indexOf(b));
+  buttons.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  return true;
+}
+
+view.addEventListener("click", (e) => {
+  const all = e.target.closest("[data-all-cols]");
+  if (all) {
+    state.allCols = !state.allCols;
+    const box = all.closest(".confs");
+    box.classList.toggle("is-all", state.allCols);
+    all.setAttribute("aria-pressed", String(state.allCols));
+    // Un léger défilement montre que d'autres colonnes suivent.
+    box.querySelectorAll(".table-scroll").forEach((t) => t.scrollTo({ left: state.allCols ? 76 : 0, behavior: anim.reduced() ? "auto" : "smooth" }));
+    all.textContent = state.allCols ? "Moins de colonnes" : "Toutes les colonnes";
+    return;
+  }
+  const b = e.target.closest(".conf-switch [data-seg]");
+  if (b && pickSegment(b)) {
+    const box = b.closest(".confs");
+    box.dataset.conf = state.conf = b.dataset.seg;
+    anim.enter(box.querySelector(`[data-c="${state.conf}"]`), 0);
+    return;
+  }
+  // Ligne de tableau : toute la ligne mène à la page de son lien.
+  const row = e.target.closest("tr[data-href]");
+  if (row && !e.target.closest("a, button")) go(row.dataset.href);
+});
+
 // --- Classement -------------------------------------------------------
 const fmtPct = (v) => (v === null || v === undefined ? "—" : v.toFixed(3).replace(/^0(?=\.)/, ""));
 const fmtDiff = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0");
 
-// eager : tableaux visibles à l'ouverture (les deux premières divisions AFC).
-function standingsTable(d, eager = false) {
-  const rows = d.rows.map((r, i) => {
-    return `
-      <tr${i === 0 ? ' class="is-leader"' : ""}>
-        <th scope="row" class="st-team"><a class="st-team-inner" href="${rosterHref(r.team)}">
-          ${teamBadge(r.team, { size: 20, lazy: !eager, textCls: "st-abbr" })}
-        </a></th>
-        <td>${r.wins}</td><td>${r.losses}</td><td>${r.ties}</td>
-        <td class="st-pct">${fmtPct(r.pct)}</td>
-        <td class="opt">${r.points_for}</td><td class="opt">${r.points_against}</td>
-        <td>${fmtDiff(r.diff)}</td>
-        <td class="opt">${esc(r.div_record)}</td><td class="opt">${esc(r.conf_record)}</td>
-        <td class="opt">${esc(r.home_record)}</td><td class="opt">${esc(r.away_record)}</td>
-        <td class="st-streak">${dash(r.streak)}</td>
-      </tr>`;
-  }).join("");
+function standingsTable(d) {
+  const cols = [
+    ["Bilan", "Victoires-défaites(-nuls)", (r) => record(r), "is-strong"],
+    ["%", "Pourcentage de victoires", (r) => fmtPct(r.pct)],
+    ["Diff.", "Différence de points", (r) => fmtDiff(r.diff)],
+    ["Série", "Série en cours", (r) => dash(r.streak)],
+    ["PM", "Points marqués", (r) => r.points_for, "opt"],
+    ["PE", "Points encaissés", (r) => r.points_against, "opt"],
+    ["Div.", "Bilan en division", (r) => esc(r.div_record), "opt"],
+    ["Conf.", "Bilan en conférence", (r) => esc(r.conf_record), "opt"],
+    ["Dom.", "Bilan à domicile", (r) => esc(r.home_record), "opt"],
+    ["Ext.", "Bilan à l'extérieur", (r) => esc(r.away_record), "opt"],
+  ];
+  const cls = (c) => (c ? ` class="${c}"` : "");
   return `
-    <table class="standings">
-      <caption>${esc(d.name)}</caption>
-      <thead><tr>
-        <th scope="col" class="st-team"><span class="visually-hidden">Équipe</span></th>
-        <th scope="col" title="Victoires">V</th><th scope="col" title="Défaites">D</th><th scope="col" title="Nuls">N</th>
-        <th scope="col" title="Pourcentage de victoires">%</th>
-        <th scope="col" class="opt" title="Points marqués">PM</th><th scope="col" class="opt" title="Points encaissés">PE</th>
-        <th scope="col" title="Différence de points">Diff.</th>
-        <th scope="col" class="opt" title="Bilan en division">Div.</th><th scope="col" class="opt" title="Bilan en conférence">Conf.</th>
-        <th scope="col" class="opt" title="À domicile">Dom.</th><th scope="col" class="opt" title="À l'extérieur">Ext.</th>
-        <th scope="col" title="Série en cours">Série</th>
-      </tr></thead>
-      <tbody>${rows}</tbody>
-    </table>`;
+    <div class="division">
+      <h3 class="group-label">${esc(d.name)}</h3>
+      <div class="group table-scroll">
+        <table class="data standings">
+          <thead><tr><th scope="col"><span class="visually-hidden">Équipe</span></th>${cols.map(([k, t, , c]) => `<th scope="col" title="${esc(t)}"${cls(c === "opt" && c)}>${k}</th>`).join("")}</tr></thead>
+          <tbody>${d.rows.map((r) => `
+            <tr data-href="${rosterHref(r.team)}">
+              <th scope="row"><a class="st-team" href="${rosterHref(r.team)}" title="${esc(r.name)}">${logoPicture(r.team, 26)}<span>${esc(teamNick(r.team))}</span></a></th>
+              ${cols.map(([, , f, c]) => `<td${cls(c)}>${f(r)}</td>`).join("")}
+            </tr>`).join("")}</tbody>
+        </table>
+      </div>
+    </div>`;
 }
 
 async function renderStandings() {
@@ -1100,16 +1143,11 @@ async function renderStandings() {
     return;
   }
   if (seq !== state.routeSeq) return;
-  const conf = (c) => `
-    <section class="block conference">
-      <h2 class="section-title">${c}</h2>
-      ${divisions.filter((d) => d.conference === c).map((d, i) => standingsTable(d, c === "AFC" && i < 2)).join("")}
-    </section>`;
-  paint(`
-    <header class="page-head"><h1 class="page-title">Équipes</h1></header>
-    ${teamsSwitch("standings")}
-    <p class="page-sub">Saison régulière ${state.meta.season}, calculé à partir des résultats. Départage simplifié : confrontations directes, division, conférence, différence de points.</p>
-    ${conf("AFC")}${conf("NFC")}`);
+  paint(teamsPage("standings",
+    `Saison régulière ${state.meta.season}, calculée à partir des résultats. Départage simplifié : confrontations directes, division, conférence, différence de points.`,
+    (c) => divisions.filter((d) => d.conference === c).map(standingsTable).join(""),
+    `<button type="button" class="text-btn cols-btn" data-all-cols aria-pressed="${!!state.allCols}">${state.allCols ? "Moins de colonnes" : "Toutes les colonnes"}</button>`));
+  view.querySelector(".confs").classList.toggle("is-all", !!state.allCols);
 }
 
 // --- Stats par poste (fiches joueurs et classements) ---------------------
@@ -1190,17 +1228,6 @@ function statSortValue(c, l, games = null) {
 }
 
 
-// En-têtes à deux niveaux : groupes (« Passe », « Course ») puis colonnes.
-// Un seul groupe : pas de ligne de groupe. lead : colonnes avant les stats.
-function groupedHead(groups, lead, colTh) {
-  const multi = groups.length > 1;
-  const grp = multi
-    ? `<tr class="grp-row"><th colspan="${lead}"></th>${groups.map((g) => `<th scope="colgroup" colspan="${g.cols.length}" class="grp-start">${esc(g.label)}</th>`).join("")}<th></th></tr>`
-    : "";
-  const cols = groups.flatMap((g, gi) => g.cols.map((c, i) => colTh(c, i === 0 && (multi || gi > 0), `${gi}.${i}`))).join("");
-  return { grp, cols };
-}
-
 // --- Page joueur --------------------------------------------------------
 const CATEGORIES = {
   pass: {
@@ -1263,116 +1290,66 @@ async function renderPlayer(playerId) {
   if (seq !== state.routeSeq) return;
   document.title = `${p.name} — NFL Gameday`;
   setBar({ title: p.name, back: { href: "#/rankings", label: "Joueurs" } });
+  paint(playerPage(p));
+}
+
+// Blocs de stats d'un joueur : les stats clés de son poste (QB, offensif,
+// défensif), ou toutes ses catégories pour les autres postes. Le tableau
+// match par match garde alors les deux principales.
+function playerBlocks(p) {
   const kind = statKind(p.position);
-  if (kind) { paint(playerPage(p, kind)); return; }
+  if (kind) {
+    const blocks = STAT_GROUPS[kind].map((g) => ({
+      label: g.label,
+      cols: g.cols.map((c) => ({ k: c.k, title: c.title, text: (l) => statText(c, l) })),
+    }));
+    return { totals: blocks, log: blocks };
+  }
+  const blocks = categoryOrder(p.position).filter((c) => CATEGORIES[c].has(p.totals)).map((c) => ({
+    label: CATEGORIES[c].label,
+    cols: CATEGORIES[c].cols.map(([k, text]) => ({ k, title: k, text })),
+  }));
+  return { totals: blocks, log: blocks.slice(0, 2) };
+}
 
-  const cats = categoryOrder(p.position).filter((c) => CATEGORIES[c].has(p.totals));
-  const logCats = cats.slice(0, 2); // le journal de matchs garde les deux catégories principales
-  const teams = playerTeams(p);
-
-  const totals = cats.map((c) => `
-    <div class="totals-group">
-      <h3 class="kp-sub">${CATEGORIES[c].label}</h3>
-      ${statCells(CATEGORIES[c].cols.map(([k, f]) => [k, f(p.totals)]))}
-    </div>`).join("");
-
-  const groupHead = logCats.map((c) => `<th scope="colgroup" colspan="${CATEGORIES[c].cols.length}">${CATEGORIES[c].label}</th>`).join("");
-  const colHead = logCats.flatMap((c) => CATEGORIES[c].cols.map(([k], i) => `<th scope="col"${i === 0 ? ' class="grp-start"' : ""}>${k}</th>`)).join("");
+function playerPage(p) {
+  const { totals, log } = playerBlocks(p);
+  const multi = log.length > 1;
+  const start = (bi, i) => (bi > 0 && i === 0 ? ' class="is-start"' : "");
+  const teams = p.teams.map((t) => `<a href="${rosterHref(t)}" title="Effectif de ${esc(teamName(t))}">${teamBadge(t, { size: 22, lazy: false })}</a>`).join("");
   const rows = p.games.map((g) => {
-    const res = g.result ? `${g.result} ${dash(g.team_score)}-${dash(g.opponent_score)}` : "—";
-    const cells = logCats.flatMap((c) => CATEGORIES[c].cols.map(([, f], i) => `<td${i === 0 ? ' class="grp-start"' : ""}>${f(g.line)}</td>`)).join("");
+    const label = { V: "Victoire", D: "Défaite", N: "Match nul" }[g.result] || "";
+    const href = `#/game/${esc(g.game_id)}`;
     return `
-      <tr>
-        <th scope="row"><a href="#/game/${esc(g.game_id)}">${esc(g.week_label.replace("Week ", "S"))}</a></th>
-        <td class="gl-opp"><span class="gl-ha" title="${g.home ? "À domicile" : "À l'extérieur"}">${g.home ? "vs" : "@"}</span>${teamBadge(g.opponent, { size: 18 })}</td>
-        <td class="gl-res is-${g.result || "none"}">${res}</td>
-        ${cells}
+      <tr data-href="${href}">
+        <th scope="row"><a class="gl-game" href="${href}"><span class="gl-week">${esc(g.week_label.replace("Week ", "S"))}</span><span class="gl-ha" title="${g.home ? "À domicile" : "À l'extérieur"}">${g.home ? "vs" : "@"}</span>${teamBadge(g.opponent, { size: 20 })}</a></th>
+        <td class="gl-res is-${g.result || "none"}"${label ? ` title="${label}"` : ""}>${g.result ? `<b>${g.result}</b> ${dash(g.team_score)}-${dash(g.opponent_score)}` : "—"}</td>
+        ${log.flatMap((b, bi) => b.cols.map((c, i) => `<td${start(bi, i)}>${c.text(g.line)}</td>`)).join("")}
       </tr>`;
   }).join("");
-
-  paint(`
+  return `
     <header class="player-head">
       ${headshot(p, "lg")}
       <div>
         <h1 class="page-title player-name">${esc(p.name)}</h1>
-        <p class="page-sub">${[esc(p.position || ""), teams, `${p.games_played} match${p.games_played > 1 ? "s" : ""}`].filter(Boolean).join(" · ")}</p>
+        <p class="player-meta">${p.position ? `<span>${esc(p.position)}</span>` : ""}${teams}<span>${p.games_played} match${p.games_played > 1 ? "s" : ""}</span></p>
       </div>
     </header>
-    <section class="block">
-      <h2 class="section-title">Saison ${state.meta.season}</h2>
-      ${totals || `<p class="state-msg">Aucune stat enregistrée.</p>`}
+    <section>
+      <h2 class="group-label">Saison ${state.meta.season}</h2>
+      ${totals.length ? `<div class="group totals">${totals.map((b) => `
+        <div class="totals-block">
+          ${totals.length > 1 ? `<h3>${esc(b.label)}</h3>` : ""}
+          ${statCells(b.cols.map((c) => [`<span title="${esc(c.title)}">${c.k === "Yds" ? "Yards" : esc(c.k)}</span>`, c.text(p.totals)]))}
+        </div>`).join("")}</div>` : `<p class="group group-empty">Aucune stat enregistrée.</p>`}
     </section>
-    <section class="block">
-      <h2 class="section-title">Match par match</h2>
-      <div class="table-scroll">
-        <table class="game-log">
+    <section>
+      <h2 class="group-label">Match par match</h2>
+      <div class="group table-scroll">
+        <table class="data game-log">
           <thead>
-            <tr class="grp-row"><th colspan="3"></th>${groupHead}</tr>
-            <tr><th scope="col">Sem.</th><th scope="col">Adv.</th><th scope="col">Rés.</th>${colHead}</tr>
-          </thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-    </section>`);
-}
-
-// Équipes du joueur (plusieurs s'il a été échangé) : logo et abréviation.
-function playerTeams(p) {
-  return p.teams.map((t) => teamBadge(t, { size: 20, lazy: false })).join(", ");
-}
-
-function playerHeader(p) {
-  const teams = playerTeams(p);
-  return `
-    <header class="player-head">
-      ${headshot(p, "lg")}
-      <div>
-        <h1 class="page-title player-name">${esc(p.name)}</h1>
-        <p class="page-sub">${[esc(p.position || ""), teams, `${p.games_played} match${p.games_played > 1 ? "s" : ""}`].filter(Boolean).join(" · ")}</p>
-      </div>
-    </header>`;
-}
-
-// Fiche QB, offensif ou défensif : seulement les stats clés du poste, dans
-// le résumé comme dans le tableau match par match.
-function playerPage(p, kind) {
-  const groups = STAT_GROUPS[kind];
-  const multi = groups.length > 1;
-  const totals = groups.map((g) => `
-    <div class="totals-group">
-      ${multi ? `<h3 class="kp-sub">${esc(g.label)}</h3>` : ""}
-      ${statCells(g.cols.map((c) => [`<span title="${esc(c.title)}">${c.k === "Yds" ? "Yards" : esc(c.k)}</span>`, statText(c, p.totals)]))}
-    </div>`).join("");
-
-  const { grp, cols } = groupedHead(groups, 3, (c, start) =>
-    `<th scope="col" title="${esc(c.title)}"${start ? ' class="grp-start"' : ""}>${esc(c.k)}</th>`);
-  const rows = p.games.map((g) => {
-    const res = g.result ? `${g.result} ${dash(g.team_score)}-${dash(g.opponent_score)}` : "—";
-    const label = { V: "Victoire", D: "Défaite", N: "Match nul" }[g.result] || "";
-    const cells = groups.flatMap((gr, gi) => gr.cols.map((c, i) =>
-      `<td${i === 0 && (multi || gi > 0) ? ' class="grp-start"' : ""}>${statText(c, g.line)}</td>`)).join("");
-    return `
-      <tr>
-        <th scope="row"><a href="#/game/${esc(g.game_id)}">${esc(g.week_label.replace("Week ", "S"))}</a></th>
-        <td class="gl-opp"><span class="gl-ha" title="${g.home ? "À domicile" : "À l'extérieur"}">${g.home ? "vs" : "@"}</span>${teamBadge(g.opponent, { size: 18 })}</td>
-        <td class="gl-res is-${g.result || "none"}"${label ? ` title="${label}"` : ""}>${res}</td>
-        ${cells}
-      </tr>`;
-  }).join("");
-
-  return `
-    ${playerHeader(p)}
-    <section class="block">
-      <h2 class="section-title">Saison ${state.meta.season}</h2>
-      <div class="totals-row">${totals}</div>
-    </section>
-    <section class="block">
-      <h2 class="section-title">Match par match</h2>
-      <div class="table-scroll">
-        <table class="game-log game-log-key">
-          <thead>
-            ${grp.replace("<th></th></tr>", "</tr>")}
-            <tr><th scope="col">Sem.</th><th scope="col">Adv.</th><th scope="col">Rés.</th>${cols}</tr>
+            ${multi ? `<tr class="grp-row"><th></th><th></th>${log.map((b, bi) => `<th scope="colgroup" colspan="${b.cols.length}"${start(bi, 0)}>${esc(b.label)}</th>`).join("")}</tr>` : ""}
+            <tr><th scope="col">Match</th><th scope="col">Résultat</th>${log.flatMap((b, bi) => b.cols.map((c, i) => `<th scope="col" title="${esc(c.title)}"${start(bi, i)}>${esc(c.k)}</th>`)).join("")}</tr>
           </thead>
           <tbody>${rows}</tbody>
         </table>
@@ -1387,8 +1364,10 @@ const RK_TITLES = {
   S: "Safeties", K: "Kickers",
 };
 // mode : "avg" (moyenne par match, critère du classement) ou "total".
-// sort : colonne triée ("rank", "name", "team", "games", "score" ou "g.i").
-state.rk = { data: null, stamp: null, mode: "avg", sort: { key: "rank", desc: false } };
+// metric : valeur de la vue simple ("score" ou "g.i"). table : vue détaillée.
+// sort : colonne triée de la vue détaillée ("rank", "name", "team", "games",
+// "score" ou "g.i").
+state.rk = { data: null, stamp: null, mode: "avg", metric: "score", table: false, sort: { key: "rank", desc: false } };
 
 async function loadRankings() {
   if (state.rk.data && state.rk.stamp === metaStamp()) return state.rk.data;
@@ -1402,12 +1381,12 @@ const rkScore = (r) => (state.rk.mode === "avg" ? r.score_avg : r.score_total);
 
 // Rang selon le mode : score décroissant, joueurs sous le minimum de matchs
 // à la fin ; puis tri d'affichage choisi (ils restent à la fin).
-function rkRanked(pos) {
+function rkRanked(pos, sort) {
   const other = (r) => (state.rk.mode === "avg" ? r.score_total : r.score_avg);
   const ranked = [...pos.rows].sort((a, b) => (b.eligible - a.eligible) || rkScore(b) - rkScore(a)
     || other(b) - other(a) || a.name.localeCompare(b.name, "fr"));
   ranked.forEach((r, i) => { r.rk = i + 1; });
-  const { key, desc } = state.rk.sort;
+  const { key, desc } = sort;
   if (key === "rank") return desc ? [...ranked].reverse().sort((a, b) => b.eligible - a.eligible) : ranked;
   const groups = STAT_GROUPS[pos.score];
   const games = (r) => (state.rk.mode === "avg" ? r.games : null);
@@ -1429,68 +1408,118 @@ function rkRanked(pos) {
   return ranked.sort((a, b) => (b.eligible - a.eligible) || cmp(a, b) || a.rk - b.rk);
 }
 
-function rkTable(pos, minGames) {
-  const groups = STAT_GROUPS[pos.score];
+// Stats du poste, dans l'ordre des colonnes. Clé "g.i" : bloc, colonne.
+function rkStats(pos) {
+  return STAT_GROUPS[pos.score].flatMap((g, gi) => g.cols.map((c, i) => ({
+    key: `${gi}.${i}`, c, title: c.title, start: gi > 0 && i === 0,
+  })));
+}
+const RK_BY_SCORE = { key: "rank", desc: false };
+const rkMetric = (pos) => rkStats(pos).find((s) => s.key === state.rk.metric) || { key: "score", title: "Score" };
+const rkValue = (m, r) => (!r.games ? "—" : m.c ? statText(m.c, r.totals, state.rk.mode === "avg" ? r.games : null) : nfAvg.format(rkScore(r)));
+// Titre court d'une stat : il tient sur une ligne à 360 px.
+const rkTitle = (m) => m.title.replace(/ \(.*\)| réussis? ?\/ tentés| réussi$/, "").replace("Pourcentage de passes", "Passes").replace("long field goal", "long FG");
+const rkHref = (r) => `#/player/${encodeURIComponent(r.player_id)}`;
+
+// Vue simple : podium, puis une ligne par joueur, avec une seule valeur.
+// Le rang est celui de la valeur affichée.
+function rkSimple(pos) {
+  const m = rkMetric(pos);
+  const rows = rkRanked(pos, m.c ? { key: m.key, desc: true } : RK_BY_SCORE);
+  const top = rows.slice(0, 3).every((r) => r.eligible) && rows.length > 3 ? rows.slice(0, 3) : [];
+  const names = (r) => {
+    const i = r.name.indexOf(" ");
+    return i < 0 ? `<b>${esc(r.name)}</b>` : `<span>${esc(r.name.slice(0, i))}</span> <b>${esc(r.name.slice(i + 1))}</b>`;
+  };
+  return `
+    ${top.length ? `<ol class="podium">${top.map((r, i) => `
+      <li class="p${i + 1}"><a href="${rkHref(r)}">
+        <span class="pod-rank">${i ? `${i + 1}e` : "1er"}</span>
+        ${headshot(r, "lg")}
+        <span class="pod-name">${names(r)}</span>
+        <span class="pod-value">${rkValue(m, r)}</span>
+        ${teamBadge(r.team, { size: 18, lazy: false })}
+      </a></li>`).join("")}</ol>` : ""}
+    <ol class="group rk-list" start="${top.length + 1}">${rows.slice(top.length).map((r, i) => `
+      <li class="pl rk-pl${r.eligible ? "" : " is-low"}">
+        <span class="rk-n">${top.length + i + 1}</span>
+        ${headshot(r)}
+        <div class="pl-main">
+          <p class="pl-name">${playerLink(r)}</p>
+          <p class="pl-meta">${teamBadge(r.team, { size: 18 })}${r.eligible ? "" : `<span>${r.games} match${r.games > 1 ? "s" : ""}</span>`}</p>
+        </div>
+        <span class="rk-value">${rkValue(m, r)}</span>
+      </li>`).join("")}</ol>`;
+}
+
+// Vue détaillée : toutes les stats, tri par les en-têtes. # : rang au score.
+function rkTable(pos) {
+  const rows = rkRanked(pos, state.rk.sort);
   const { key, desc } = state.rk.sort;
   const avg = state.rk.mode === "avg";
+  const groups = STAT_GROUPS[pos.score], stats = rkStats(pos);
+  const start = (s) => (s.start ? "is-start" : "");
   const th = (k, label, title, cls = "") => {
-    const sorted = key === k;
-    const aria = sorted ? ` aria-sort="${desc ? "descending" : "ascending"}"` : "";
+    const aria = key === k ? ` aria-sort="${desc ? "descending" : "ascending"}"` : "";
     return `<th scope="col"${cls ? ` class="${cls}"` : ""}${aria}><button type="button" class="rk-sort" data-sort="${k}" title="${esc(title)}">${label}</button></th>`;
   };
-  const { grp, cols } = groupedHead(groups, 5, (c, start, k) => th(k, esc(c.k), c.title, start ? "grp-start" : ""));
-  const rows = rkRanked(pos).map((r, i) => {
-    const g = avg ? r.games : null;
-    const cells = groups.flatMap((gr, gi) => gr.cols.map((c, i) =>
-      `<td${i === 0 && (groups.length > 1 || gi > 0) ? ' class="grp-start"' : ""}>${statText(c, r.totals, g)}</td>`)).join("");
-    const low = r.eligible ? "" : ` class="is-low" title="Moins de ${minGames} matchs joués"`;
-    return `
-      <tr data-href="#/player/${encodeURIComponent(r.player_id)}"${low}>
-        <td class="rk-rank">${r.rk}</td>
-        <td class="rk-photo">${headshot(r)}</td>
-        <th scope="row" class="rk-name"><a class="player-link" href="#/player/${encodeURIComponent(r.player_id)}">${esc(r.name)}</a></th>
-        <td class="rk-team">${teamBadge(r.team, { size: 18, lazy: i >= 12 })}</td>
-        <td>${r.games}</td>
-        ${cells}
-        <td class="rk-score">${nfAvg.format(rkScore(r))}</td>
-      </tr>`;
-  }).join("");
   return `
-    <div class="table-scroll">
-      <table class="rankings">
+    <div class="group table-scroll">
+      <table class="data rankings">
         <thead>
-          ${grp}
+          ${groups.length > 1 ? `<tr class="grp-row"><th class="rk-rank"></th><th></th><th colspan="2"></th>${groups.map((g, gi) => `<th scope="colgroup" colspan="${g.cols.length}"${gi ? ' class="is-start"' : ""}>${esc(g.label)}</th>`).join("")}<th></th></tr>` : ""}
           <tr>
-            ${th("rank", "#", "Rang")}
-            <th scope="col" class="rk-photo"><span class="visually-hidden">Portrait</span></th>
-            ${th("name", "Joueur", "Nom", "rk-name")}
-            ${th("team", "Équipe", "Équipe", "rk-team")}
-            ${th("games", "MJ", "Matchs joués")}
-            ${cols}
-            ${th("score", "Score", avg ? "Score moyen par match" : "Score total de la saison", "rk-score")}
+            ${th("rank", "#", "Rang au score", "rk-rank")}
+            ${th("name", "Joueur", "Nom", "rk-who")}
+            ${th("team", "Équipe", "Équipe", "is-left")}
+            ${th("games", "Matchs", "Matchs joués")}
+            ${stats.map((s) => th(s.key, esc(s.c.k), s.title, start(s))).join("")}
+            ${th("score", "Score", avg ? "Score moyen par match" : "Score total de la saison")}
           </tr>
         </thead>
-        <tbody>${rows || `<tr><td colspan="${6 + groups.reduce((n, gr) => n + gr.cols.length, 0)}" class="state-msg">Aucun joueur.</td></tr>`}</tbody>
+        <tbody>${rows.map((r) => `
+          <tr${r.has_page === false ? "" : ` data-href="${rkHref(r)}"`}${r.eligible ? "" : ` class="is-low" title="Moins de ${state.rk.data.min_games} matchs joués"`}>
+            <td class="rk-rank">${r.rk}</td>
+            <th scope="row" class="rk-who"><span class="t-player">${headshot(r)}${r.has_page === false ? `<span>${esc(r.name)}</span>` : `<a href="${rkHref(r)}">${esc(r.name)}</a>`}</span></th>
+            <td class="is-left">${teamBadge(r.team, { size: 22 })}</td>
+            <td>${r.games}</td>
+            ${stats.map((s) => `<td${s.start ? ' class="is-start"' : ""}>${rkValue(s, r)}</td>`).join("")}
+            <td class="is-strong">${rkValue({}, r)}</td>
+          </tr>`).join("")}</tbody>
       </table>
     </div>`;
 }
 
-function rkStrip(data, current) {
+function rkBody(pos) {
+  if (!pos.rows.length) return `<p class="group group-empty">Aucun joueur.</p>`;
+  const { table, mode } = state.rk, m = rkMetric(pos);
+  // Un pourcentage ou un plus long field goal ne dépend pas du mode.
+  const scope = !table && ["max", "pct"].includes(m.c?.type) ? "Sur la saison" : mode === "avg" ? "Moyenne par match" : "Total de la saison";
   return `
-    <nav class="strip rk-strip" aria-label="Poste">
-      ${data.positions.map((p) => `<a class="pill" href="#/rankings/${esc(p.key)}" title="${esc(RK_TITLES[p.key] || p.key)}"${p.key === current ? ' aria-current="page"' : ""}>${esc(p.key)}</a>`).join("")}
-    </nav>`;
+    <div class="rk-head">
+      <button type="button" class="rk-metric" data-metric aria-haspopup="dialog">
+        <span class="rk-metric-t">${table ? "Toutes les stats" : esc(rkTitle(m))}${CHEVRON.down}</span>
+        <span class="rk-metric-s">${scope}</span>
+      </button>
+      <button type="button" class="text-btn" data-table>${table ? "Vue simple" : "Détails"}</button>
+    </div>
+    ${table ? rkTable(pos) : rkSimple(pos)}
+    <p class="note">Titulaires actuels, selon le depth chart du jour. Leurs stats couvrent toute la saison, y compris avec une autre équipe. Sous ${state.rk.data.min_games} matchs joués, un joueur passe en fin de liste.</p>`;
 }
 
-function rkTools() {
-  const b = (mode, label) => `<button type="button" class="link-plain" data-mode="${mode}" aria-pressed="${state.rk.mode === mode}">${label}</button>`;
-  return `<div class="rk-toggle" role="group" aria-label="Valeurs affichées">${b("total", "Total saison")}<span aria-hidden="true">/</span>${b("avg", "Moyenne par match")}</div>`;
+const rkStrip = (data, current) => `
+  <nav class="strip rk-strip" aria-label="Poste">
+    ${data.positions.map((p) => `<a class="pill" href="#/rankings/${esc(p.key)}" title="${esc(RK_TITLES[p.key] || p.key)}"${p.key === current ? ' aria-current="page"' : ""}>${esc(p.key)}</a>`).join("")}
+  </nav>`;
+
+// Le poste choisi reste visible dans la bande.
+function centerPill(strip, smooth) {
+  const a = strip?.querySelector("[aria-current]");
+  if (!a) return;
+  strip.scrollTo({ left: a.offsetLeft - (strip.clientWidth - a.offsetWidth) / 2, behavior: smooth && !anim.reduced() ? "smooth" : "auto" });
 }
 
-function rkSub(pos, data) {
-  const what = pos.score === "kicker" ? "le plus de matchs joués" : "le plus de snaps sur la saison";
-  return `${esc(RK_TITLES[pos.key] || pos.key)} · le titulaire de chaque équipe (${what}), classé sur le score du poste. Moins de ${data.min_games} matchs joués : en fin de classement.`;
-}
+const rkSub = (pos) => `${esc(RK_TITLES[pos.key] || pos.key)}, titulaire actuel de chaque équipe`;
 
 async function renderRankings(key) {
   setBar({ title: "Joueurs" });
@@ -1509,65 +1538,84 @@ async function renderRankings(key) {
   if (seq !== state.routeSeq) return;
   const pos = data.positions.find((p) => p.key === key) || data.positions[0];
   if (!pos) { setMessage("Classements indisponibles.", true); return; }
-  if (state.rk.pos !== pos.key) state.rk.sort = { key: "rank", desc: false };
+  if (state.rk.pos !== pos.key) { state.rk.sort = RK_BY_SCORE; state.rk.metric = "score"; }
   state.rk.pos = pos.key;
   document.title = `Classement des joueurs · ${pos.key} — NFL Gameday`;
 
   if (body) {
-    // Changement de poste : titre, sélecteur et interrupteur restent en place,
-    // seul le tableau fait le fondu.
+    // Changement de poste : titre et sélecteurs restent en place, seule la
+    // liste fait le fondu.
     shell.querySelectorAll(".rk-strip a").forEach((a) => {
       if (a.getAttribute("href") === `#/rankings/${pos.key}`) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
-    shell.querySelector(".rk-sub").innerHTML = rkSub(pos, data);
-    paint(rkTable(pos, data.min_games), body);
+    centerPill(shell.querySelector(".rk-strip"), true);
+    shell.querySelector(".rk-sub").innerHTML = rkSub(pos);
+    paint(rkBody(pos), body);
     return;
   }
   paint(`
     <div class="rk-shell" data-stamp="${esc(metaStamp())}">
-      <div class="page-head"><h1 class="page-title">Joueurs</h1></div>
-      <p class="page-sub rk-sub">${rkSub(pos, data)}</p>
+      <header class="page-head"><h1 class="page-title">Joueurs</h1></header>
+      <p class="page-sub rk-sub">${rkSub(pos)}</p>
       ${rkStrip(data, pos.key)}
-      <div class="rk-tools">${rkTools()}</div>
-      <div class="rk-body">${rkTable(pos, data.min_games)}</div>
+      <div class="rk-body">${rkBody(pos)}</div>
     </div>`);
+  centerPill(view.querySelector(".rk-strip"), false);
 }
 
-// Tri, interrupteur et clic sur une ligne : le tableau est redessiné sur
-// place, sans animation (ni l'en-tête ni le sélecteur ne bougent).
+// Tri et interrupteur : la liste est redessinée sur place, sans animation.
 function redrawRankings() {
   const body = view.querySelector(".rk-shell .rk-body");
   const pos = state.rk.data?.positions.find((p) => p.key === state.rk.pos);
   if (!body || !pos) return;
   const scroll = body.querySelector(".table-scroll")?.scrollLeft || 0;
-  body.innerHTML = rkTable(pos, state.rk.data.min_games);
+  body.innerHTML = rkBody(pos);
   const ts = body.querySelector(".table-scroll");
   if (ts) ts.scrollLeft = scroll;
 }
 
+// Premier choix : croissant pour le rang, le nom et l'équipe, décroissant
+// sinon. Le même choix une seconde fois inverse l'ordre.
+function setRkSort(k) {
+  const cur = state.rk.sort;
+  state.rk.sort = cur.key === k ? { key: k, desc: !cur.desc } : { key: k, desc: !["rank", "name", "team"].includes(k) };
+  redrawRankings();
+}
+
+// Feuille : moyenne ou total, puis la valeur à classer.
+function openMetrics() {
+  const pos = state.rk.data.positions.find((p) => p.key === state.rk.pos);
+  const current = rkMetric(pos).key;
+  const s = openSheet(state.rk.table ? "Affichage" : "Classer par", `
+    ${segmented([{ key: "avg", html: "Par match" }, { key: "total", html: "Total saison" }], state.rk.mode, "Valeurs affichées")}
+    ${state.rk.table ? "" : `<ul class="options">${[{ key: "score", title: "Score" }, ...rkStats(pos)].map((o) => `
+      <li><button type="button" class="option" data-key="${o.key}"${o.key === current ? ' aria-current="true"' : ""}>${esc(o.title)}</button></li>`).join("")}</ul>`}`);
+  s.body.addEventListener("click", (e) => {
+    const seg = e.target.closest("[data-seg]");
+    if (seg && pickSegment(seg)) { state.rk.mode = seg.dataset.seg; redrawRankings(); return; }
+    const b = e.target.closest("[data-key]");
+    if (b) closeSheetThen(() => { state.rk.metric = b.dataset.key; redrawRankings(); });
+  });
+}
+
 view.addEventListener("click", (e) => {
-  const shell = e.target.closest(".rk-shell");
-  if (!shell) return;
+  if (!e.target.closest(".rk-shell")) return;
+  if (e.target.closest("[data-metric]")) { openMetrics(); return; }
+  if (e.target.closest("[data-table]")) {
+    state.rk.table = !state.rk.table;
+    // Le tableau s'ouvre trié sur la valeur que l'on regardait.
+    if (state.rk.table) state.rk.sort = state.rk.metric === "score" ? RK_BY_SCORE : { key: state.rk.metric, desc: true };
+    redrawRankings();
+    anim.enter(view.querySelector(".rk-body"), 0);
+    view.querySelector("[data-table]").focus({ preventScroll: true });
+    return;
+  }
   const sort = e.target.closest(".rk-sort");
   if (sort) {
-    const k = sort.dataset.sort;
-    const cur = state.rk.sort;
-    // Premier clic : croissant pour le rang, le nom et l'équipe ; décroissant sinon.
-    state.rk.sort = cur.key === k ? { key: k, desc: !cur.desc } : { key: k, desc: !["rank", "name", "team"].includes(k) };
-    redrawRankings();
-    view.querySelector(`.rk-sort[data-sort="${k}"]`)?.focus();
-    return;
+    setRkSort(sort.dataset.sort);
+    view.querySelector(`.rk-sort[data-sort="${sort.dataset.sort}"]`)?.focus({ preventScroll: true });
   }
-  const mode = e.target.closest("[data-mode]");
-  if (mode) {
-    state.rk.mode = mode.dataset.mode;
-    shell.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === state.rk.mode)));
-    redrawRankings();
-    return;
-  }
-  const row = e.target.closest("tr[data-href]");
-  if (row && !e.target.closest("a")) go(row.dataset.href);
 });
 
 // --- Effectifs (app/data/rosters.py) --------------------------------------
@@ -1602,66 +1650,64 @@ const weight = (p) => (p.weight_lb ? `${Math.round(p.weight_lb * 0.45359237)} kg
 const usSize = (p) => [p.height_in ? `${Math.floor(p.height_in / 12)}′${p.height_in % 12}″` : "", p.weight_lb ? `${p.weight_lb} lb` : ""].filter(Boolean).join(" · ");
 // Draft : année et rang du choix au total (« 2018, 7e choix »).
 function draftText(p) {
-  if (p.draft_pick === null || p.draft_pick === undefined) return `<span class="rt-muted">Non drafté</span>`;
+  if (p.draft_pick === null || p.draft_pick === undefined) return "Non drafté";
   const pick = p.draft_pick === 1 ? "1er" : `${p.draft_pick}e`;
   return `${p.draft_year ? `${p.draft_year}, ` : ""}${pick} choix`;
 }
 
 function rosterName(p) {
-  const name = p.has_page
-    ? `<a class="player-link" href="#/player/${encodeURIComponent(p.player_id)}">${esc(p.name)}</a>`
-    : esc(p.name);
-  const tag = p.status_label ? `<span class="rt-tag">${esc(p.status_label)}</span>` : "";
-  return `${name}${tag}`;
+  const tag = p.status_label ? `<span class="tag">${esc(p.status_label)}</span>` : "";
+  return `${playerLink(p)}${p.starter ? `<span class="dot" title="Titulaire au depth chart"></span>` : ""}${tag}`;
 }
 
-function rosterRow(p) {
+// Mobile : le nom et le poste, puis l'état civil, puis l'université et la draft.
+function rosterItem(p) {
   const a = age(p.birth_date);
-  const college = p.college ? `<span${p.colleges.length > 1 ? ` title="${esc(p.colleges.join(", "))}"` : ""}>${collegeBadge(p, 18)}</span>` : "—";
-  // Sur mobile : sous le nom, l'âge, la taille et le poids, puis l'université.
-  const nb = (s) => (s ? s.replace(/ /g, " ") : s); // « 1 saison » ne se coupe pas
-  const meta = [nb(a !== null ? `${a} ans` : null), nb(height(p)), nb(weight(p))].filter(Boolean).join(" · ")
-    + (p.college ? `<span class="rt-meta-college">${collegeBadge(p, 14)}</span>` : "");
-  const us = usSize(p);
+  const meta = [p.jersey !== null && p.jersey !== undefined ? `N° ${p.jersey}` : null, a !== null ? `${a} ans` : null, height(p), weight(p)].filter(Boolean).join(" · ");
   return `
-    <tr${p.starter ? ' class="is-starter"' : ""}>
-      <td class="rt-num">${p.starter ? `<span class="rt-dot" title="Titulaire au depth chart"></span>` : ""}${p.jersey ?? "—"}</td>
-      <td class="rt-photo">${headshot(p)}</td>
-      <th scope="row" class="rt-name">
-        <span class="rt-name-line">${rosterName(p)}</span>
-        <span class="rt-meta">${meta}</span>
-      </th>
-      <td class="rt-pos">${dash(p.position)}</td>
-      <td class="rt-opt">${a ?? "—"}</td>
-      <td class="rt-opt"${us ? ` title="${esc(us)}"` : ""}>${height(p) ?? "—"}</td>
-      <td class="rt-opt"${us ? ` title="${esc(us)}"` : ""}>${weight(p) ?? "—"}</td>
-      <td class="rt-opt rt-text rt-college">${college}</td>
-      <td class="rt-opt rt-text">${draftText(p)}</td>
+    <li class="pl rt-pl">
+      ${headshot(p)}
+      <div class="pl-main">
+        <p class="pl-name"><span>${rosterName(p)}</span><span class="rt-pos">${dash(p.position)}</span></p>
+        <p class="pl-meta">${meta}</p>
+        <p class="pl-meta rt-origin">${p.college ? collegeBadge(p, 18) : ""}<span>${draftText(p)}</span></p>
+      </div>
+    </li>`;
+}
+
+// Bureau : les mêmes colonnes, de même largeur, pour tous les postes.
+function rosterRow(p) {
+  const a = age(p.birth_date), us = usSize(p);
+  const title = us ? ` title="${esc(us)}"` : "";
+  return `
+    <tr${p.has_page ? ` data-href="#/player/${encodeURIComponent(p.player_id)}"` : ""}>
+      <th scope="row"><span class="t-player">${headshot(p)}<span>${rosterName(p)}</span></span></th>
+      <td>${p.jersey ?? "—"}</td>
+      <td>${dash(p.position)}</td>
+      <td>${a ?? "—"}</td>
+      <td${title}>${height(p) ?? "—"}</td>
+      <td${title}>${weight(p) ?? "—"}</td>
+      <td class="is-left"${p.colleges.length > 1 ? ` title="${esc(p.colleges.join(", "))}"` : ""}>${p.college ? collegeBadge(p, 22) : "—"}</td>
+      <td class="is-left">${draftText(p)}</td>
     </tr>`;
 }
 
-function rosterTable(g) {
+function rosterGroup(g) {
   return `
-    <table class="roster">
-      <caption>${esc(g.label)} <span class="rt-count">${g.players.length}</span></caption>
-      <colgroup>
-        <col class="rt-c-num"><col class="rt-c-photo"><col class="rt-c-name"><col class="rt-c-pos">
-        <col class="rt-c-age rt-opt"><col class="rt-c-size rt-opt"><col class="rt-c-size rt-opt">
-        <col class="rt-c-college rt-opt"><col class="rt-c-draft rt-opt">
-      </colgroup>
-      <thead><tr>
-        <th scope="col" class="rt-num" title="Numéro">N°</th>
-        <th scope="col" class="rt-photo"><span class="visually-hidden">Portrait</span></th>
-        <th scope="col" class="rt-name">Joueur</th>
-        <th scope="col" class="rt-pos">Poste</th>
-        <th scope="col" class="rt-opt">Âge</th>
-        <th scope="col" class="rt-opt">Taille</th>
-        <th scope="col" class="rt-opt">Poids</th>
-        <th scope="col" class="rt-opt rt-text">Université</th>
-        <th scope="col" class="rt-opt rt-text">Draft</th>
-      </tr></thead>
-      <tbody>${g.players.map(rosterRow).join("")}</tbody>
-    </table>`;
+    <section>
+      <h2 class="group-label">${esc(g.label)} <span class="count">${g.players.length}</span></h2>
+      <ul class="group only-m">${g.players.map(rosterItem).join("")}</ul>
+      <div class="group table-scroll only-d">
+        <table class="data roster">
+          <colgroup><col><col style="width:64px"><col style="width:76px"><col style="width:64px"><col style="width:88px"><col style="width:88px"><col style="width:220px"><col style="width:172px"></colgroup>
+          <thead><tr>
+            <th scope="col">Joueur</th><th scope="col" title="Numéro">N°</th><th scope="col">Poste</th><th scope="col">Âge</th>
+            <th scope="col">Taille</th><th scope="col">Poids</th><th scope="col" class="is-left">Université</th><th scope="col" class="is-left">Draft</th>
+          </tr></thead>
+          <tbody>${g.players.map(rosterRow).join("")}</tbody>
+        </table>
+      </div>
+    </section>`;
 }
 
 async function renderRosters() {
@@ -1683,30 +1729,40 @@ async function renderRosters() {
     if (!divisions.has(key)) divisions.set(key, { name: key, conference: t.conference, teams: [] });
     divisions.get(key).teams.push(t);
   }
-  let shown = 0;
-  const conf = (c) => `
-    <section class="block conference">
-      <h2 class="section-title">${c}</h2>
-      <div class="rt-divisions">
-        ${[...divisions.values()].filter((v) => v.conference === c).map((v) => `
-          <div class="rt-division">
-            <h3 class="rt-division-name">${esc(v.name.replace(/^(AFC|NFC) /, ""))}</h3>
-            <ul class="rt-teams">
-              ${v.teams.map((t) => `
-                <li><a class="rt-team" href="${rosterHref(t.team)}">
-                  ${logoPicture(t.team, 28, { lazy: shown++ >= 16 })}
-                  <span class="rt-team-name">${esc(t.name)}</span>
-                  <span class="rt-team-rec">${esc(record(t))}</span>
-                </a></li>`).join("")}
-            </ul>
-          </div>`).join("")}
-      </div>
-    </section>`;
-  paint(`
-    <header class="page-head"><h1 class="page-title">Équipes</h1></header>
-    ${teamsSwitch("rosters")}
-    <p class="page-sub">L'effectif de chaque équipe, rangé selon le depth chart. ${rosterStamp(d)}</p>
-    ${conf("AFC")}${conf("NFC")}`);
+  // « Houston Texans » : le surnom d'abord, la ville dessous.
+  const city = (t) => { const nick = teamNick(t.team); return t.name.endsWith(nick) ? t.name.slice(0, -nick.length).trim() : ""; };
+  paint(teamsPage("rosters", `Chaque effectif est rangé selon le depth chart. ${rosterStamp(d)}.`,
+    (c) => [...divisions.values()].filter((v) => v.conference === c).map((v) => `
+      <div class="division">
+        <h3 class="group-label">${esc(v.name)}</h3>
+        <ul class="group">${v.teams.map((t) => `
+          <li class="pl team-row">
+            ${logoPicture(t.team, 36)}
+            <div class="pl-main">
+              <p class="pl-name"><a class="player-link" href="${rosterHref(t.team)}">${esc(teamNick(t.team))}</a></p>
+              <p class="pl-meta">${esc(city(t))}</p>
+            </div>
+            <span class="team-rec">${esc(record(t))}</span>
+          </li>`).join("")}</ul>
+      </div>`).join("")).replace('class="confs"', 'class="confs is-teams"'));
+}
+
+const UNIT_SHORT = { offense: "Attaque", defense: "Défense", special: "Spéciales", out: "Réserve" };
+
+function rosterUnits(d) {
+  const units = d.units.map((u, i) => ({ key: u.key, short: UNIT_SHORT[u.key] || (i === 2 ? UNIT_SHORT.special : u.label), groups: u.groups }));
+  if (d.out.some((g) => g.players.length)) units.push({ key: "out", short: UNIT_SHORT.out, groups: d.out });
+  return units;
+}
+
+function rosterBody(d) {
+  const units = rosterUnits(d);
+  const u = units.find((x) => x.key === state.rtUnit) || units[0];
+  if (!u) return `<p class="group group-empty">Effectif indisponible pour le moment.</p>`;
+  const starters = u.groups.some((g) => g.players.some((p) => p.starter));
+  const legend = starters ? `<p class="legend"><span class="dot" aria-hidden="true"></span>Titulaire au depth chart</p>`
+    : u.key === "out" ? `<p class="legend">Blessés et autres réserves, équipe d'entraînement.</p>` : "";
+  return `${legend}${u.groups.filter((g) => g.players.length).map(rosterGroup).join("")}`;
 }
 
 async function renderRoster(abbr) {
@@ -1721,37 +1777,31 @@ async function renderRoster(abbr) {
     return;
   }
   if (seq !== state.routeSeq) return;
+  if (state.rt?.team !== d.team) state.rtUnit = null;
   state.rt = d;
   document.title = `Effectif ${d.name} — NFL Gameday`;
   setBar({ title: teamNick(d.team), back: { href: "#/rosters", label: "Équipes" } });
-  const units = d.units.map((u) => `
-    <section class="block rt-unit">
-      <h2 class="section-title">${esc(u.label)}</h2>
-      ${u.groups.map(rosterTable).join("")}
-    </section>`).join("");
-  const outCount = d.out.reduce((n, g) => n + g.players.length, 0);
-  const out = outCount ? `
-    <section class="block">
-      <details class="rt-out">
-        <summary><span class="section-title">Hors effectif actif</span> <span class="rt-count">${outCount} joueurs</span></summary>
-        <p class="page-sub">Blessés et autres réserves, équipe d'entraînement.</p>
-        ${d.out.map(rosterTable).join("")}
-      </details>
-    </section>` : "";
-  const sub = [d.division ? esc(d.division) : "", record(d) ? `Bilan ${esc(record(d))}` : "", rosterStamp(d)].filter(Boolean).join(" · ");
-  const hasStarters = d.units.some((u) => u.groups.some((g) => g.players.some((p) => p.starter)));
+  const units = rosterUnits(d);
+  const current = units.some((u) => u.key === state.rtUnit) ? state.rtUnit : units[0]?.key;
   paint(`
-    <header class="rt-head">
-      ${logoPicture(d.team, 88, { lazy: false, cls: "sb-logo" })}
+    <header class="player-head">
+      ${logoPicture(d.team, 84, { lazy: false })}
       <div>
-        <h1 class="page-title rt-title">${esc(d.name)}</h1>
-        <p class="page-sub">${sub}</p>
+        <h1 class="page-title player-name">${esc(d.name)}</h1>
+        <p class="player-meta">${[d.division, record(d)].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join("")}</p>
       </div>
     </header>
-    ${hasStarters ? `<p class="rt-legend"><span class="rt-dot" aria-hidden="true"></span>Titulaire au depth chart</p>` : ""}
-    ${units || `<p class="state-msg">Effectif indisponible pour le moment.</p>`}
-    ${out}`);
+    ${units.length > 1 ? `<div class="rt-switch">${segmented(units.map((u) => ({ key: u.key, html: esc(u.short) })), current, "Unité")}</div>` : ""}
+    <div class="rt-body">${rosterBody(d)}</div>
+    <p class="note">${rosterStamp(d)}</p>`);
 }
+
+view.addEventListener("click", (e) => {
+  const b = e.target.closest(".rt-switch [data-seg]");
+  if (!b || !pickSegment(b)) return;
+  state.rtUnit = b.dataset.seg;
+  paint(rosterBody(state.rt), view.querySelector(".rt-body"));
+});
 
 // --- Routage ----------------------------------------------------------
 async function route(quiet = false) {

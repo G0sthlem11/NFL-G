@@ -66,8 +66,8 @@ body {
   overflow-x: clip;
 }
 
-h1, h2, h3, h4, p, ul, dl, dd { margin: 0; padding: 0; }
-ul { list-style: none; }
+h1, h2, h3, h4, p, ul, ol, dl, dd { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
 table { border-collapse: collapse; }
@@ -262,7 +262,7 @@ a.pill:hover { background: var(--press); }
   .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; background: none; border-radius: 0; overflow: visible; }
   .games .game { background: var(--surface); border-radius: var(--r-group); padding: 14px 0; }
   .games .game + .game::before { content: none; }
-  .game:hover, ul.group > .pl:has(a):hover { background: color-mix(in oklab, var(--surface) 94%, var(--text)); }
+  .game:hover, :is(ul, ol).group > .pl:has(a):hover { background: color-mix(in oklab, var(--surface) 94%, var(--text)); }
 }
 
 /* --- Feuille -------------------------------------------------------------- */
@@ -334,8 +334,8 @@ a.pill:hover { background: var(--press); }
 /* Toute la ligne est cliquable, par le lien du nom. */
 .pl { position: relative; }
 .pl .player-link::after { content: ""; position: absolute; inset: 0; }
-ul.group > .pl { display: flex; gap: 12px; padding: 12px 16px; }
-ul.group > .pl + .pl::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: 1px; background: var(--line); }
+:is(ul, ol).group > .pl { display: flex; gap: 12px; padding: 12px 16px; }
+:is(ul, ol).group > .pl + .pl::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: 1px; background: var(--line); }
 .pl-main { min-width: 0; align-self: center; }
 .pl-name { font-weight: 600; line-height: 1.3; }
 .pl-meta { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; color: var(--text-2); }
@@ -355,7 +355,7 @@ ul.group > .pl + .pl::before { content: ""; position: absolute; top: 0; left: 72
 
 @media (max-width: 799px) {
   /* Les stats partent sous le portrait : elles tiennent sur une ligne à 360 px. */
-  ul.group > .pl .stat-cells { margin-left: -56px; }
+  :is(ul, ol).group > .pl .stat-cells { margin-left: -56px; }
   .stat-cells { column-gap: 14px; }
   .mvp .stat-cells { column-gap: 14px; }
   .kp[data-show="away"] [data-side="home"], .kp[data-show="home"] [data-side="away"] { display: none; }
@@ -375,6 +375,160 @@ ul.group > .pl + .pl::before { content: ""; position: absolute; top: 0; left: 72
   .kp-side { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; }
   .kp-side > .group { align-self: start; }
   .kp-side-name { display: block; margin-top: 16px; padding: 0 16px; font-size: 1.0625rem; }
+}
+
+/* --- Tableaux ---------------------------------------------------------------- */
+.table-scroll { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.data { width: 100%; white-space: nowrap; font-size: 0.9375rem; }
+.data :is(th, td) { padding: 10px 8px; text-align: right; font-weight: 500; }
+.data :is(th, td):first-child { padding-left: 16px; text-align: left; }
+.data :is(th, td):last-child { padding-right: 16px; }
+.data thead th { padding-top: 12px; padding-bottom: 4px; font-size: 0.8125rem; font-weight: 500; color: var(--text-2); }
+.data tbody tr { position: relative; transition: background-color 0.25s; }
+.data tbody tr + tr > * { border-top: 1px solid var(--line); }
+.data tbody th { font-weight: 600; }
+.data .is-strong { font-weight: 700; }
+.data .is-left { text-align: left; }
+.data .is-start { padding-left: 20px; }
+.data .grp-row th { padding-bottom: 0; color: var(--text); font-weight: 600; text-align: center; }
+.data .grp-row + tr th { padding-top: 2px; }
+.data tr[data-href] { cursor: pointer; }
+.data tr.is-pressed, .data tr:has(.is-pressed) { background: var(--press); transition-duration: 0s; }
+.t-player { display: flex; align-items: center; gap: 12px; }
+
+.note { margin-top: 20px; padding: 0 16px; font-size: 0.8125rem; line-height: 1.5; color: var(--text-2); }
+.tag { margin-left: 8px; font-size: 0.8125rem; font-weight: 500; color: var(--text-2); }
+.dot { display: inline-block; flex: none; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+.legend { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 0 16px; font-size: 0.875rem; color: var(--text-2); }
+.legend .dot { margin: 0; }
+.count { margin-left: 4px; font-weight: 500; }
+
+/* --- Onglet Équipes ------------------------------------------------------------ */
+.conf-switch { margin-top: 12px; }
+.conf .section-h { display: none; }
+.st-team { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.team-row { align-items: center; }
+.team-row .pl-main { flex: 1; }
+ul.group > .team-row + .team-row::before { left: 64px; }
+.team-rec { font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 799px) {
+  .confs[data-conf="AFC"] [data-c="NFC"], .confs[data-conf="NFC"] [data-c="AFC"] { display: none; }
+  .cols-btn { margin: 4px 0 -20px 4px; }
+  .standings :is(th, td) { padding-left: 4px; padding-right: 6px; }
+  .standings { table-layout: fixed; }
+  .standings th:first-child { width: 43%; overflow: hidden; }
+  .standings .opt { display: none; }
+  /* Toutes les colonnes : le tableau défile, l'équipe reste en place. */
+  .is-all .standings { table-layout: auto; }
+  .is-all .standings .opt { display: table-cell; }
+  .is-all .standings th:first-child { width: auto; overflow: visible; }
+  .is-all .standings :is(th, td) { padding-left: 10px; padding-right: 10px; }
+  .is-all .standings :is(th, td):first-child { padding-left: 16px; }
+}
+@media (min-width: 800px) {
+  .conf-switch, .cols-btn { display: none; }
+  .conf { margin-top: 32px; }
+  .conf .section-h { display: block; padding: 0 16px; }
+  .conf .section-h + .conf-grid .group-label { margin-top: 16px; }
+  .standings { table-layout: fixed; }
+  .standings th:first-child { width: 230px; }
+  .is-teams .conf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0 16px; }
+}
+
+/* --- Colonne de gauche fixe quand un tableau défile --------------------------- */
+.rk-who, .standings :is(th, td):first-child, .game-log :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+
+/* --- En-tête d'un joueur ou d'une équipe ---------------------------------------- */
+.player-head { display: flex; align-items: center; gap: 16px; padding: 8px 0 4px; }
+.player-head > div { min-width: 0; }
+.player-name { font-size: 1.75rem; }
+.player-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 4px; color: var(--text-2); font-weight: 500; }
+.player-meta a { display: inline-flex; align-items: center; min-height: 32px; color: var(--text); }
+.totals { display: grid; }
+.totals-block { padding: 16px; }
+.totals-block + .totals-block { border-top: 1px solid var(--line); }
+.totals h3 { font-size: 0.9375rem; font-weight: 600; }
+.totals .stat-cells { gap: 10px 24px; margin-top: 6px; }
+.totals h3:empty + .stat-cells, .totals .stat-cells:first-child { margin-top: 0; }
+.totals dt { font-size: 0.8125rem; }
+.totals dd { font-size: 1.625rem; font-weight: 700; letter-spacing: -0.015em; }
+.gl-game { display: flex; align-items: center; gap: 6px; }
+.gl-week { min-width: 30px; }
+.gl-ha { min-width: 18px; font-weight: 500; color: var(--text-2); }
+.gl-res b { display: inline-block; min-width: 14px; font-weight: 700; }
+.gl-res.is-D, .gl-res.is-N { color: var(--text-2); }
+
+/* --- Onglet Joueurs ------------------------------------------------------------- */
+.rk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; }
+.rk-metric { display: grid; min-width: 0; min-height: var(--tap); padding: 0 16px; text-align: left; border-radius: var(--r-control); transition: opacity 0.2s; }
+.rk-metric.is-pressed { opacity: 0.5; }
+.rk-metric-t { display: flex; align-items: center; gap: 4px; font-size: 1.375rem; line-height: 1.2; font-weight: 700; letter-spacing: -0.015em; }
+.rk-metric-t .icon { flex: none; width: 20px; height: 20px; color: var(--accent); }
+.rk-metric-s { font-size: 0.8125rem; color: var(--text-2); }
+.rk-head .text-btn { flex: none; }
+/* Podium : lu dans l'ordre 1, 2, 3, affiché 2, 1, 3. */
+.podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 8px; margin-bottom: 12px; }
+.podium .p1 { order: 2; } .podium .p2 { order: 1; } .podium .p3 { order: 3; }
+.podium a { display: flex; flex-direction: column; align-items: center; padding: 12px 6px 14px; border-radius: var(--r-group); background: var(--surface); text-align: center; transition: background-color 0.25s, transform 0.3s var(--ease); }
+.podium .p1 a { padding: 18px 6px 24px; }
+.podium a.is-pressed { background: var(--press); transition-duration: 0.05s; }
+.pod-rank { margin-bottom: 6px; font-size: 0.8125rem; font-weight: 600; color: var(--text-2); }
+.podium .p1 .pod-rank { color: var(--accent); }
+.podium .headshot { width: 64px; height: 64px; }
+.podium .p1 .headshot { width: 76px; height: 76px; }
+.pod-name { display: grid; align-content: start; min-height: 2.5em; margin-top: 8px; line-height: 1.25; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.pod-name span { font-size: 0.8125rem; color: var(--text-2); }
+.pod-name b { font-weight: 650; }
+.pod-value { margin: 4px 0; font-size: 1.375rem; font-weight: 700; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
+.podium .p1 .pod-value { font-size: 1.625rem; }
+.podium .team-badge { font-size: 0.8125rem; color: var(--text-2); }
+.rk-pl { align-items: center; }
+.rk-n { flex: none; width: 22px; text-align: center; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.rk-pl .pl-main { flex: 1; }
+.rk-value { flex: none; font-size: 1.1875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+ol.group > .rk-pl + .rk-pl::before { left: 106px; }
+.sheet .options { margin-top: 12px; }
+.is-low { color: var(--text-2); }
+.is-low .headshot { opacity: 0.55; }
+.rankings .rk-rank { width: 48px; color: var(--text-2); }
+.rk-sort { min-height: 32px; border-radius: 6px; font-weight: inherit; }
+.rk-sort:hover, [aria-sort] .rk-sort { color: var(--text); }
+[aria-sort] .rk-sort { font-weight: 700; }
+[aria-sort="ascending"] .rk-sort::after { content: " ↑"; }
+[aria-sort="descending"] .rk-sort::after { content: " ↓"; }
+.rankings .rk-who { text-align: left; }
+@media (max-width: 799px) {
+  .rankings .rk-rank, .rankings .headshot { display: none; }
+  .rankings .rk-who { padding-left: 16px; }
+}
+.option { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--tap); font-weight: 550; text-align: left; }
+.options li + li { border-top: 1px solid var(--line); }
+.option[aria-current] { color: var(--accent); font-weight: 650; }
+
+/* --- Effectif d'une équipe -------------------------------------------------------- */
+.rt-switch { margin-top: 12px; max-width: 520px; }
+.rt-switch .seg > :not(.seg-thumb) { padding: 0 4px; }
+.rt-pl .pl-main { flex: 1; }
+.rt-pl .pl-name { display: flex; justify-content: space-between; gap: 12px; }
+.rt-pos { flex: none; font-weight: 600; color: var(--text-2); }
+.rt-origin { justify-content: space-between; }
+.rt-origin > span:last-child { flex: none; }
+.college-badge { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; vertical-align: middle; }
+.college-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roster { table-layout: fixed; }
+.roster td { overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 799px) { .only-d { display: none !important; } }
+@media (min-width: 800px) {
+  .only-m { display: none !important; }
+  .podium { gap: 16px; margin-bottom: 16px; }
+  .player-head { gap: 24px; padding: 24px 0 8px; }
+  .player-name { font-size: 2.125rem; }
+  .totals { grid-auto-flow: column; grid-auto-columns: auto; justify-content: start; }
+  .totals-block { padding: 20px 32px 20px 16px; }
+  .totals-block + .totals-block { border-top: 0; border-left: 1px solid var(--line); padding-left: 24px; }
+  .data tr[data-href]:hover { background: color-mix(in oklab, var(--surface) 94%, var(--text)); }
+  .data tr[data-href]:hover > :first-child { background: inherit; }
 }
 
 /* --- Réglages d'accessibilité ------------------------------------------------ */

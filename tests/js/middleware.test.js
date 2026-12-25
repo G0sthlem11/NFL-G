@@ -128,7 +128,8 @@ test("page de connexion servie sans cookie, et déjà connecté -> redirection",
   assert.equal(r.status, 200);
   const html = await r.text();
   assert.match(html, /type="password"/);
-  assert.match(html, /Fraunces/);
+  assert.match(html, /Accès privé/);
+  assert.ok(!/https?:\/\//.test(html), "aucune ressource externe");
   assert.ok(!html.includes(PASSWORD));
   const again = await get("/login?next=%2F", await signSession(SECRET));
   assert.equal(again.status, 302);

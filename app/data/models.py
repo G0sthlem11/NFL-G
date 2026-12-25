@@ -272,7 +272,7 @@ class RankingRow(BaseModel):
     rank: int  # rang par moyenne par match (non éligibles en fin de classement)
     player_id: str
     name: str
-    team: str  # équipe où il a le plus joué
+    team: str  # équipe actuelle
     position: str | None = None  # position de player_stats (affichage)
     headshot_url: str | None = None
     games: int  # matchs joués
@@ -280,6 +280,7 @@ class RankingRow(BaseModel):
     eligible: bool  # au moins min_games matchs joués
     score_total: float
     score_avg: float  # score_total / games
+    has_page: bool = True  # False : aucune stat cette saison, donc pas de fiche
     totals: PlayerLine  # totaux de la saison, toutes équipes confondues
 
 

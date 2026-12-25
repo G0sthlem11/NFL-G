@@ -227,7 +227,8 @@ class NflRepository:
             pfr = self.cache.get("pfr_def")
             self._rankings = compute_rankings(
                 self.season, self.cache.get("player_stats"), self.cache.get("snap_counts"),
-                self.cache.get("players"), pfr if "game_id" in pfr.columns else None)
+                self.cache.get("players"), pfr if "game_id" in pfr.columns else None,
+                rosters=self.cache.get("rosters"), depth=self.cache.get("depth_charts"))
             self._rankings_version = version
         return self._rankings
 

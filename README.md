@@ -61,10 +61,10 @@ La documentation interactive de l'API se trouve à l'adresse <http://127.0.0.1:8
 |---|---|---|
 | Semaine | `#/week/8` | Les matchs de la semaine, groupés par jour (heure de Paris), avec le score final ou l'heure du coup d'envoi. Sélecteur Week 1 à 18, puis playoffs. Les flèches ← et → du clavier changent de semaine. |
 | Match | `#/game/2026_08_CAR_GB` | Score final et par quart-temps, stade, météo si elle est connue, statistiques d'équipe comparées, MVP, et tous les joueurs qui ont joué (un sélecteur Attaque / Défense, plus un sélecteur d'équipe sur mobile ; deux colonnes sur bureau ; le kicker est avec l'attaque). |
-| Équipes | `#/standings` | Classement AFC et NFC, une table par division. Chaque équipe mène à son effectif. |
-| Effectifs | `#/rosters` | Les 32 équipes par conférence et division (logo, nom, bilan). |
-| Effectif | `#/roster/HOU` | L'effectif d'une équipe par unité (Attaque, Défense, Équipes spéciales) puis par poste, dans l'ordre du depth chart, titulaires marqués d'un point orange. Numéro, poste, âge, taille, poids, université, draft. Colonnes alignées d'un poste à l'autre. Réserve et équipe d'entraînement dans une section repliée. Depuis la page Match, les logos de l'en-tête y mènent aussi. |
-| Joueurs | `#/rankings/WR` | Le titulaire de chaque équipe à chaque poste (QB, RB, WR, TE, EDGE, DT, LB, CB, S, K), classé de 1 à 32. Tri par colonne, total de la saison ou moyenne par match. |
+| Équipes | `#/standings` | Classement, une table par division : bilan, pourcentage, différence de points, série, puis points marqués et encaissés, bilans en division, en conférence, à domicile et à l'extérieur. Sur mobile, un sélecteur AFC / NFC et un bouton « Toutes les colonnes » (les quatre premières sinon). Chaque équipe mène à son effectif. |
+| Effectifs | `#/rosters` | Les 32 équipes par conférence et division (logo, nom, ville, bilan), deuxième vue de l'onglet Équipes. |
+| Effectif | `#/roster/HOU` | L'effectif d'une équipe, avec un sélecteur Attaque / Défense / Spéciales / Réserve (blessés et équipe d'entraînement), puis par poste, dans l'ordre du depth chart, titulaires marqués d'un point orange. Numéro, poste, âge, taille, poids, université, draft. Une ligne par joueur sur mobile, un tableau aux colonnes alignées sur bureau. Depuis la page Match, les logos de l'en-tête y mènent aussi. |
+| Joueurs | `#/rankings/WR` | Le titulaire actuel de chaque équipe à chaque poste (QB, RB, WR, TE, EDGE, DT, LB, CB, S, K), classé de 1 à 32 : un podium, puis une ligne par joueur avec une seule valeur. Le titre (« Score » par défaut) ouvre le choix de la stat à classer, en moyenne par match ou en total de la saison. Le bouton « Détails » affiche le tableau de toutes les stats, triable par les en-têtes. |
 | Joueur | `#/player/00-0036264` | Totaux de la saison et ligne match par match, limités aux stats clés du poste (QB, offensif, défensif ; fiche complète pour les autres postes). |
 
 ## Actualisation des données
@@ -129,10 +129,10 @@ py -m pytest
 | Fichier | Ce qui est testé |
 |---|---|
 | `tests/test_key_players.py` | Joueurs d'un match par équipe : quarterbacks, scores et départages, joueurs sans stat tirés des snaps, équipes spéciales, pressions absentes, kickers, joueur échangé, abréviations d'équipe, fichier de pondérations. |
-| `tests/test_rankings.py` | Classements par poste : sources de position, titulaire aux snaps, joueur échangé, moyenne par match et minimum de matchs, kicker. |
+| `tests/test_rankings.py` | Classements par poste : sources de position, titulaire actuel au depth chart (snaps à défaut), joueur échangé, blessé, titulaire sans stat, moyenne par match et minimum de matchs, kicker. |
 | `tests/test_team_assets.py` | Couleurs d'équipe (contraste), chemins des logos, et version 48 px de chaque logo. |
 | `tests/test_standings.py` | Calcul du classement. |
-| `tests/test_rosters.py` | Effectifs : dernière photo par équipe, blessés retirés du depth chart, ordre des postes et des joueurs, tri par numéro sans depth chart, statuts écartés ou repliés. Logos des universités : correspondance des noms, homonymes, fichiers présents, choix de la variante sombre. |
+| `tests/test_rosters.py` | Effectifs : dernière photo par équipe, blessés retirés du depth chart, ordre des postes et des joueurs, tri par numéro sans depth chart, statuts écartés ou en réserve. Logos des universités : correspondance des noms, homonymes, fichiers présents, choix de la variante sombre. |
 | `tests/test_data_layer.py` | Cache et normalisation. |
 | `tests/test_api.py` | API de bout en bout, sur une mini-saison fictive sans accès réseau, dont les matchs terminés sans stats (`stats_pending`) et l'état d'export lu par l'alerte. |
 | `tests/test_check_updates.py` | Vérification légère de l'Action : saison en cours, empreinte des scores, décision d'export, alerte des matchs en retard. |
@@ -343,7 +343,7 @@ Pour vérifier le classement d'un match, avec le détail des scores : `py -m scr
 Réglages : section `[rankings]` de [`app/data/key_players.toml`](app/data/key_players.toml) ; logique : `app/data/rankings.py`.
 
 - **Poste** : la première position reconnue parmi `pff_position`, `ngs_position` et `position` (table `load_players`), puis la position des snaps et celle de `player_stats`. `pff_position` passe en premier parce qu'il distingue les pass rushers (`ED`) des linebackers (`LB`), alors que `position` met LB ou OLB pour les deux. Les codes de chaque poste (EDGE = ED, EDGE, DE, OLB…) sont dans la config.
-- **Titulaire** : dans chaque équipe, le joueur du poste qui a le plus de snaps sur la saison (`load_snap_counts`, offensifs ou défensifs selon le poste) ; pour le kicker, le plus de matchs joués. Un joueur échangé compte pour l'équipe où il a le plus joué (en 2026, Jeffery Simmons compte pour TEN, pas pour CHI).
+- **Titulaire actuel** : parmi les joueurs disponibles de l'équipe (dernière photo des rosters, blessés en réserve exclus), le mieux classé au **depth chart du jour** (ESPN). À rang égal, par exemple avec deux ou trois WR titulaires, celui qui a le plus de snaps sur la saison ; pour le kicker, le plus de matchs joués. Un joueur échangé compte pour sa nouvelle équipe, avec les stats de toute sa saison (en 2026, Kirk Cousins compte pour MIN, plus pour LV). Un joueur de l'équipe d'entraînement ne compte que s'il figure au depth chart. Un titulaire sans aucune stat cette saison est affiché en fin de liste, sans valeur ni fiche.
 - **Score** : celui de la catégorie (score QB, offensif, défensif ou barème kicker du MVP), additionné sur toute la saison, puis divisé par les matchs joués. Sous `min_games` matchs (4), le joueur est grisé en fin de classement.
 
 ## Comment sont faits les effectifs
@@ -358,7 +358,7 @@ Règles d'affichage :
 - **Effectif principal** : les statuts `ACT` et `INA`.
   - `INA` est un inactif du jour du match, marqué « inactif ».
   - Un joueur de l'équipe d'entraînement appelé pour le match (`ACT`, code `P…`) est marqué « appelé ».
-- **Section repliée « Hors effectif actif »** :
+- **Onglet « Réserve »** :
   - **Réserve** : `RES`, `EXE`, `SUS`. Libellés : IR (`R01`), IR avec retour désigné (`R48`), PUP (`R04`), NFI (`R05`), « réserve » pour les autres codes.
   - **Équipe d'entraînement** : `DEV`.
 - **Écartés** : les joueurs libérés (`CUT`) et retraités (`RET`).
