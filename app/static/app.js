@@ -1400,19 +1400,16 @@ function rkSimple(pos) {
         ${futCard(r, { rating: rating(r), position: pos.key })}
         <span class="pod-value">${rkValue(m, r)}</span>
       </a></li>`).join("")}</ol>` : ""}
-    <ol class="group rk-list" start="${top.length + 1}">${rows.slice(top.length).map((r, i) => {
-      const note = rating(r);
-      return `
+    <ol class="group rk-list" start="${top.length + 1}">${rows.slice(top.length).map((r, i) => `
       <li class="pl${r.eligible ? "" : " is-low"}">
         <span class="rk-n">${top.length + i + 1}</span>
         ${headshot(r)}
         <div class="pl-main">
           <p class="pl-name"><a class="player-link" href="${rkHref(r)}">${esc(r.name)}</a></p>
-          <p class="pl-meta">${teamBadge(r.team, { size: 18 })}${note === null ? "" : `<span>Madden ${note}</span>`}${r.eligible ? "" : `<span>${r.games} match${r.games > 1 ? "s" : ""}</span>`}</p>
+          <p class="pl-meta">${teamBadge(r.team, { size: 18 })}${r.eligible ? "" : `<span>${r.games} match${r.games > 1 ? "s" : ""}</span>`}</p>
         </div>
         <b class="rk-value">${rkValue(m, r)}</b>
-      </li>`;
-    }).join("")}</ol>`;
+      </li>`).join("")}</ol>`;
 }
 
 function rkTable(pos) {
