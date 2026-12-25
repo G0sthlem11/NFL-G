@@ -10,6 +10,9 @@
 //   SESSION_SECRET  clé de signature des cookies (32 caractères minimum ;
 //                   la changer déconnecte tous les appareils)
 // S'il en manque une, le site refuse tout (503) au lieu de s'ouvrir.
+//   REFRESH_GITHUB_TOKEN  facultatif : jeton GitHub du bouton « Actualiser »
+//                   (dépôt NFL-G seul, droit Actions en écriture). Il ne sort
+//                   jamais d'ici. Sans lui, seul le bouton est indisponible.
 //
 // Ce fichier ne sert qu'en ligne : le mode local (FastAPI) n'est pas concerné.
 //
@@ -220,6 +223,83 @@ function configErrorPage() {
   );
 }
 
+// --- Bouton « Actualiser » (/api/refresh, session obligatoire) ---------------
+// POST lance la GitHub Action de déploiement, GET ?since=... en donne l'état.
+// Rien de ce que renvoie GitHub n'est transmis tel quel au navigateur.
+const REFRESH_PATH = "/api/refresh";
+const WORKFLOW_URL = "https://api.github.com/repos/G0sthlem11/NFL-G/actions/workflows/deploy.yml";
+export const REFRESH_PAUSE_MS = 5 * 60 * 1000; // après une actualisation réussie
+const LAUNCH_GAP_MS = 30 * 1000; // le temps que GitHub affiche l'exécution lancée
+let lastLaunch = null; // { at, since } : dernier lancement de cette instance
+
+export function _resetRefreshForTests() {
+  lastLaunch = null;
+}
+
+const json = (status, body) => new Response(JSON.stringify(body), {
+  status,
+  headers: { "Content-Type": "application/json; charset=utf-8", ...NO_STORE },
+});
+
+function github(path, token, options = {}) {
+  return fetch(WORKFLOW_URL + path, {
+    ...options,
+    signal: AbortSignal.timeout(8000),
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      "User-Agent": "gameday-refresh",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+  });
+}
+
+// Exécutions récentes, sauf celles d'un push : elles ne retéléchargent rien.
+async function recentRuns(token) {
+  const res = await github("/runs?per_page=20", token);
+  if (!res.ok) throw new Error(`GitHub ${res.status}`);
+  const runs = ((await res.json()).workflow_runs || []).filter((r) => r.event !== "push");
+  return { runs, now: Date.parse(res.headers.get("date") || "") || Date.now() };
+}
+
+async function handleRefresh(request, url) {
+  if (request.method !== "GET" && request.method !== "POST") return json(405, { detail: "Méthode refusée" });
+  // Un lancement ne peut venir que du site lui-même.
+  if (request.method === "POST" && request.headers.get("origin") !== url.origin) return json(403, { detail: "Origine refusée" });
+  const token = process.env.REFRESH_GITHUB_TOKEN || "";
+  if (!token) return json(503, { detail: "Le bouton n'est pas encore configuré." });
+  try {
+    const { runs, now } = await recentRuns(token);
+    if (request.method === "GET") {
+      const since = Date.parse(url.searchParams.get("since") || "");
+      if (!since) return json(400, { detail: "Paramètre since invalide" });
+      const run = runs.filter((r) => Date.parse(r.created_at) >= since).pop();
+      if (!run) return json(200, { status: "queued" });
+      return json(200, { status: run.status !== "completed" ? "running" : run.conclusion === "success" ? "success" : "failure" });
+    }
+    // Une seule actualisation à la fois : on suit celle qui tourne déjà.
+    const active = runs.find((r) => r.status !== "completed");
+    if (active) return json(202, { since: active.created_at });
+    const done = runs.find((r) => r.event === "workflow_dispatch" && r.conclusion === "success");
+    if (done && now - Date.parse(done.updated_at) < REFRESH_PAUSE_MS) {
+      return json(429, { detail: "Données déjà actualisées il y a moins de 5 minutes." });
+    }
+    if (lastLaunch && Date.now() - lastLaunch.at < LAUNCH_GAP_MS) return json(202, { since: lastLaunch.since });
+    const launch = { at: Date.now(), since: new Date(now - 2000).toISOString() };
+    lastLaunch = launch;
+    const res = await github("/dispatches", token, { method: "POST", body: JSON.stringify({ ref: "main", inputs: { refresh: "true" } }) });
+    if (!res.ok) {
+      lastLaunch = null;
+      throw new Error(`GitHub ${res.status}`);
+    }
+    return json(202, { since: launch.since });
+  } catch (err) {
+    const refused = /GitHub (401|403|404)/.test(err.message);
+    return json(502, { detail: refused ? "GitHub refuse le jeton : il a peut-être expiré." : "GitHub ne répond pas. Réessaie dans un instant." });
+  }
+}
+
 // --- Point d'entrée -----------------------------------------------------------
 export default async function middleware(request) {
   const url = new URL(request.url);
@@ -247,10 +327,11 @@ export default async function middleware(request) {
     return loginPage({ next });
   }
 
+  if (authenticated && path === REFRESH_PATH) return handleRefresh(request, url);
   if (authenticated) return undefined; // session valide : on continue
 
   // Données : 401 (le front redirige vers la connexion) plutôt qu'une page HTML.
-  if (path.startsWith("/data/")) {
+  if (path.startsWith("/data/") || path === REFRESH_PATH) {
     return new Response(JSON.stringify({ detail: "Connexion requise" }), {
       status: 401,
       headers: { "Content-Type": "application/json; charset=utf-8", ...NO_STORE },

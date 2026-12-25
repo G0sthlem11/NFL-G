@@ -201,7 +201,9 @@ main { max-width: calc(var(--max) + 2 * var(--gutter)); min-height: 70vh; margin
 
 .foot { max-width: calc(var(--max) + 2 * var(--gutter)); margin: 0 auto; padding: 8px calc(var(--gutter) + 16px) 32px; color: var(--text-2); font-size: 0.8125rem; line-height: 1.5; }
 .foot a:not(.text-btn) { text-decoration: underline; text-underline-offset: 2px; }
-.foot .text-btn { margin-left: -12px; font-size: 0.9375rem; }
+.foot-actions { display: flex; flex-wrap: wrap; column-gap: 12px; margin-left: -12px; }
+.foot .text-btn { font-size: 0.9375rem; }
+#refresh-info { margin-top: 8px; color: var(--text); font-size: 0.9375rem; }
 
 /* --- Contrôles ---------------------------------------------------------- */
 .text-btn { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 12px; border-radius: var(--r-control); color: var(--accent); font-weight: 600; }

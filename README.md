@@ -17,7 +17,7 @@ Les données viennent de [nflverse](https://github.com/nflverse), via le package
 |---|---|---|
 | Lancement | `py -m uvicorn app.main:app --reload` | Site sur Vercel, accès réservé à ton compte |
 | Données | API FastAPI (`/api/...`), cache local rafraîchi toutes les 6 h | Fichiers JSON (`/data/....json`) régénérés par une GitHub Action, dans les 3 h qui suivent chaque publication nflverse |
-| Bouton « Actualiser » | Oui | Non : à la place, la mention « Données du [date, heure] » |
+| Bouton « Actualiser » (en bas de page) | Retélécharge les données en quelques secondes | Lance la GitHub Action, environ 2 minutes, et affiche la date des données |
 | Usage | Développement | Consultation depuis n'importe où (PC, téléphone) |
 
 Le front est le même dans les deux cas. Il détecte le mode tout seul grâce au fichier `config.js`, que l'export statique remplace. Tu n'as rien à modifier.
@@ -72,7 +72,7 @@ La documentation interactive de l'API se trouve à l'adresse <http://127.0.0.1:8
 Les données sont gardées en cache dans `data/<saison>/`, sous forme de fichiers Parquet (environ 1,5 Mo) et d'un fichier `meta.json`.
 
 - **Automatique** : si le cache a plus de **6 heures**, la requête suivante retélécharge la saison, ce qui la ralentit de quelques secondes.
-- **Bouton « Actualiser »** : il se trouve en haut de la page et force un nouveau téléchargement.
+- **Bouton « Actualiser »** : il se trouve en bas de chaque page et force un nouveau téléchargement. En ligne, voir « Bouton « Actualiser » du site ».
 - **En ligne de commande** :
 
   ```powershell
@@ -297,9 +297,26 @@ C'est `middleware.js`, un Routing Middleware Vercel, qui protège le site en lig
 - **Tests** : `node --test "tests/js/*.test.js"` (Node 22).
 - **Mode local** : le middleware ne sert que sur Vercel. Le mode local avec FastAPI n'est pas protégé, et n'a pas besoin de l'être.
 
+### Bouton « Actualiser » du site
+
+En bas de chaque page, il lance la GitHub Action de déploiement avec retéléchargement des données. L'app suit l'état toutes les 10 secondes, même si elle est fermée puis rouverte, et affiche les nouvelles données à la fin (environ 2 minutes, environ 2 minutes de quota GitHub Actions). Il ne donne pas de scores en direct : nflverse publie après les matchs.
+
+- **Côté serveur** : `/api/refresh`, dans `middleware.js`. L'adresse exige une session valide, et un lancement n'est accepté que depuis le site lui-même.
+- **Pas de doublon** : si une actualisation tourne déjà, le bouton la suit au lieu d'en lancer une autre. Après une réussite, il faut attendre 5 minutes.
+- **Jeton GitHub** : la variable Vercel `REFRESH_GITHUB_TOKEN`. Le jeton reste côté serveur. Sans lui, seul le bouton est indisponible.
+
+Pour créer ou renouveler le jeton :
+
+1. Sur <https://github.com/settings/personal-access-tokens/new>, donne-lui un nom (`gameday-actualiser`) et une expiration. Note la date : le bouton cessera de marcher à ce moment-là.
+2. **Repository access** : **Only select repositories**, puis **NFL-G** seulement.
+3. **Permissions**, partie **Repositories** : ajoute **Actions**, en **Read and write**. Rien d'autre (« Metadata » en lecture s'ajoute tout seul).
+4. **Generate token**, puis copie le jeton.
+5. Dans le projet Vercel, **Settings → Environment Variables** : ajoute `REFRESH_GITHUB_TOKEN`, avec le jeton comme valeur, pour **Production**, en cochant **Sensitive**.
+6. Relance le workflow depuis l'onglet Actions : la variable n'est prise en compte qu'au déploiement suivant.
+
 ### Limites de la version en ligne
 
-- **Fraîcheur des données** : du vendredi au mardi, les stats d'un match arrivent sur le site dans les 3 h qui suivent leur publication par nflverse, en général quelques heures après le match. GitHub peut retarder une exécution planifiée de quelques minutes, parfois de plusieurs heures : le passage suivant rattrape alors le retard. Pour forcer une mise à jour, lance le workflow à la main. Un match terminé dont les stats ne sont pas encore publiées affiche « Stats en attente de publication ».
+- **Fraîcheur des données** : du vendredi au mardi, les stats d'un match arrivent sur le site dans les 3 h qui suivent leur publication par nflverse, en général quelques heures après le match. GitHub peut retarder une exécution planifiée de quelques minutes, parfois de plusieurs heures : le passage suivant rattrape alors le retard. Pour forcer une mise à jour, utilise le bouton « Actualiser ». Un match terminé dont les stats ne sont pas encore publiées affiche « Stats en attente de publication ».
 - **Minutes GitHub Actions** : **environ 240 minutes par mois** en saison, soit environ 175 vérifications d'une minute et environ 45 exports complets d'une minute et demie. S'y ajoutent environ 1,5 min par push ou lancement manuel. Rien de mars à août. Le quota gratuit d'un dépôt privé est de 2 000 minutes par mois.
 - **Compte GitHub bloqué** : si GitHub bloque le compte, par exemple pour un problème de facturation comme le 8 novembre 2026, aucune exécution ne démarre. Le résumé de l'exécution l'indique (« account is locked due to a billing issue ») et le site reste sur sa dernière version. Il faut régler le problème dans **Settings → Billing and licensing**, puis lancer le workflow à la main.
 - **Token Vercel** : à son expiration, les déploiements échouent et le site reste sur sa dernière version. Il suffit alors de recréer le token et de mettre à jour le secret `VERCEL_TOKEN`.
