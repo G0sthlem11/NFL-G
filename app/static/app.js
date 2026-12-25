@@ -1290,10 +1290,10 @@ function playerPage(p) {
   }).join("");
   return `
     <header class="player-head has-card">
-      ${futCard({ ...p, team: p.teams[p.teams.length - 1] }, { rating: rating(p) })}
+      ${futCard({ ...p, team: p.teams[p.teams.length - 1] }, { rating: rating(p), position: p.slot || p.position })}
       <div>
         <h1 class="page-title player-name">${esc(p.name)}</h1>
-        <p class="player-meta">${p.position ? `<span>${esc(p.position)}</span>` : ""}${teams}<span>${p.games_played} match${p.games_played > 1 ? "s" : ""}</span></p>
+        <p class="player-meta">${p.position ? `<span>${esc(p.slot || p.position)}</span>` : ""}${teams}<span>${p.games_played} match${p.games_played > 1 ? "s" : ""}</span></p>
       </div>
     </header>
     <section>

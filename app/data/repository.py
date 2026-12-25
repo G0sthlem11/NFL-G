@@ -11,7 +11,7 @@ from .key_players import MvpScale, load_config, select_match_key_players
 from .models import (BestTeam, DivisionStandings, Game, GameDetail, MaddenRatings, MatchKeyPlayers, Meta,
                      PlayerGame, PlayerSeason, Rankings, RosterIndex, RosterTeam, StandingRow, Team, WeekInfo)
 from .normalize import as_int, as_str, to_game, to_player_line, to_team_stats, week_label
-from .rankings import compute_rankings, snaps_with_ids
+from .rankings import compute_rankings, current_teams, snaps_with_ids
 from .rosters import build_index, build_team_roster
 from .standings import compute_standings
 from .team_assets import PAPER_DARK, PAPER_LIGHT, dot_color, logo_path
@@ -183,9 +183,14 @@ class NflRepository:
         for g in games:
             if g.team not in teams_seen:
                 teams_seen.append(g.team)
+        # Équipe actuelle en dernier, même sans match joué pour elle : la même
+        # que dans les effectifs et le classement des joueurs.
+        if current := current_teams(self.cache.get("rosters")).get(player_id):
+            teams_seen = [t for t in teams_seen if t != current] + [current]
+        slot = next((g.key for g in self.rankings().positions if any(r.player_id == player_id for r in g.rows)), None)
         return PlayerSeason(
             player_id=player_id, name=totals.name, position=as_str(last.get("position")),
-            position_group=as_str(last.get("position_group")), teams=teams_seen,
+            position_group=as_str(last.get("position_group")), slot=slot, teams=teams_seen,
             headshot_url=as_str(last.get("headshot_url")), games_played=len(games),
             totals=totals, games=games,
         )
