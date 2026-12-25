@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import middleware, {
   COOKIE_NAME, MAX_FAILURES, PUBLIC_PATHS, SESSION_SECONDS,
-  _resetForTests, safeHash, safeNext, signSession, verifySession,
+  _resetForTests, _resetRefreshForTests, safeHash, safeNext, signSession, verifySession,
 } from "../../middleware.js";
 
 const PASSWORD = "mot-de-passe-de-test-assez-long";
@@ -176,5 +176,115 @@ test("un cookie quelconque ne donne jamais accès aux pages", async () => {
   for (const token of ["x", "v1.9999999999.AAAA", await signSession("autre-secret-0123456789abcdefghijkl")]) {
     const r = await get("/", token);
     assert.equal(r?.status, 302, token);
+  }
+});
+
+// --- Bouton « Actualiser » (/api/refresh) ---
+const TOKEN = "jeton-github-de-test";
+const run = (o) => ({ event: "workflow_dispatch", status: "completed", conclusion: "success", ...o });
+const ago = (s) => new Date(Date.now() - s * 1000).toISOString();
+
+// Remplace GitHub : enregistre les appels, aucun accès réseau.
+function fakeGithub(t, runs = [], { list = 200, dispatch = 204 } = {}) {
+  const calls = [];
+  process.env.REFRESH_GITHUB_TOKEN = TOKEN;
+  _resetRefreshForTests();
+  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
+    calls.push({ url: String(url), method: options.method || "GET", options });
+    if (options.method === "POST") return new Response(null, { status: dispatch });
+    return new Response(JSON.stringify({ workflow_runs: runs, secret: "détail GitHub" }), { status: list });
+  });
+  t.after(() => { delete process.env.REFRESH_GITHUB_TOKEN; });
+  return { calls, launches: () => calls.filter((c) => c.method === "POST") };
+}
+const refresh = async (method = "POST", { cookie, origin = BASE, query = "" } = {}) =>
+  middleware(new Request(`${BASE}/api/refresh${query}`, {
+    method,
+    headers: { cookie: `${COOKIE_NAME}=${cookie ?? await signSession(SECRET)}`, ...(origin ? { origin } : {}) },
+  }));
+
+test("actualiser : refusé sans session valide, GitHub n'est jamais appelé", async (t) => {
+  const gh = fakeGithub(t);
+  for (const cookie of ["", "x", await signSession("autre-secret-0123456789abcdefghijkl")]) {
+    for (const method of ["GET", "POST"]) assert.equal((await refresh(method, { cookie })).status, 401);
+  }
+  assert.equal(gh.calls.length, 0);
+});
+
+test("actualiser : refusé depuis un autre site", async (t) => {
+  const gh = fakeGithub(t);
+  for (const origin of ["https://evil.example", "null", ""]) assert.equal((await refresh("POST", { origin })).status, 403);
+  assert.equal(gh.calls.length, 0);
+});
+
+test("actualiser : sans jeton, seul le bouton est indisponible", async (t) => {
+  const gh = fakeGithub(t);
+  delete process.env.REFRESH_GITHUB_TOKEN;
+  assert.equal((await refresh()).status, 503);
+  assert.equal(await get("/", await signSession(SECRET)), undefined);
+  assert.equal(gh.calls.length, 0);
+});
+
+test("actualiser : lance l'Action sur main, une seule fois malgré deux appuis", async (t) => {
+  const gh = fakeGithub(t, [run({ created_at: ago(7200), updated_at: ago(7100) })]);
+  const first = await refresh(), second = await refresh();
+  assert.equal(first.status, 202);
+  assert.equal((await second.json()).since, (await first.json()).since);
+  assert.equal(gh.launches().length, 1);
+  assert.match(gh.launches()[0].url, /repos\/G0sthlem11\/NFL-G\/actions\/workflows\/deploy\.yml\/dispatches$/);
+  assert.deepEqual(JSON.parse(gh.launches()[0].options.body), { ref: "main", inputs: { refresh: "true" } });
+});
+
+test("actualiser : suit l'actualisation déjà en cours, ignore un simple push", async (t) => {
+  const created_at = ago(40);
+  const gh = fakeGithub(t, [run({ event: "schedule", status: "in_progress", conclusion: null, created_at })]);
+  assert.equal((await (await refresh()).json()).since, created_at);
+  assert.equal(gh.launches().length, 0);
+  t.mock.restoreAll();
+  const push = fakeGithub(t, [run({ event: "push", status: "in_progress", conclusion: null, created_at })]);
+  assert.equal((await refresh()).status, 202);
+  assert.equal(push.launches().length, 1);
+});
+
+test("actualiser : pause de 5 minutes après une réussite, pas après un échec", async (t) => {
+  const recent = { created_at: ago(150), updated_at: ago(60) };
+  const gh = fakeGithub(t, [run(recent)]);
+  assert.equal((await refresh()).status, 429);
+  assert.equal(gh.launches().length, 0);
+  t.mock.restoreAll();
+  const runs = [];
+  fakeGithub(t, runs);
+  assert.equal((await refresh()).status, 202);
+  runs.push(run({ created_at: ago(1), updated_at: ago(0) })); // lancée puis finie aussitôt
+  assert.equal((await refresh()).status, 429);
+  t.mock.restoreAll();
+  fakeGithub(t, [run({ ...recent, conclusion: "failure" })]);
+  assert.equal((await refresh()).status, 202);
+});
+
+test("actualiser : état de l'exécution demandée", async (t) => {
+  const since = ago(100), query = `?since=${encodeURIComponent(since)}`;
+  const old = run({ created_at: ago(9000) });
+  for (const [runs, expected] of [
+    [[old], "queued"],
+    [[run({ created_at: ago(90), status: "in_progress", conclusion: null }), old], "running"],
+    [[run({ created_at: ago(90) }), old], "success"],
+    [[run({ created_at: ago(90), conclusion: "failure" }), old], "failure"],
+  ]) {
+    fakeGithub(t, runs);
+    assert.deepEqual(await (await refresh("GET", { query })).json(), { status: expected });
+    t.mock.restoreAll();
+  }
+  fakeGithub(t);
+  assert.equal((await refresh("GET", { query: "?since=x" })).status, 400);
+});
+
+test("actualiser : panne ou refus de GitHub, sans jamais montrer le jeton", async (t) => {
+  for (const o of [{ list: 401 }, { list: 500 }, { dispatch: 403 }]) {
+    fakeGithub(t, [], o);
+    const r = await refresh(), text = await r.text();
+    assert.equal(r.status, 502);
+    assert.ok(!text.includes(TOKEN) && !text.includes("détail GitHub"));
+    t.mock.restoreAll();
   }
 });

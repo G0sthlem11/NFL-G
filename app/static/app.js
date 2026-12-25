@@ -41,11 +41,16 @@ function dataUrl(path) {
   return `/data/${path.replace(/^\/api\//, "")}.json`;
 }
 
-async function api(path, options) {
-  if (MODE === "static" && options?.method && options.method !== "GET") {
-    throw new Error("Action indisponible dans la version statique");
-  }
-  const res = await fetch(dataUrl(path), options);
+// Après une actualisation, le navigateur garde encore 5 minutes les anciens
+// fichiers : on lui fait alors tout revérifier.
+let revalidate = false;
+
+function api(path, options) {
+  return request(dataUrl(path), revalidate ? { cache: "no-cache", ...options } : options);
+}
+
+async function request(url, options) {
+  const res = await fetch(url, options);
   if (res.status === 401 && MODE === "static") {
     // Session absente ou expirée (protection du site en ligne) : page de
     // connexion, en gardant la page demandée (#/game/...) pour y revenir après.
@@ -357,7 +362,6 @@ function renderDataInfo() {
   document.getElementById("season").textContent = m ? `Saison ${m.season}` : "";
   const updated = document.getElementById("updated");
   if (MODE === "static") {
-    // Version statique : pas d'actualisation à la demande, on date les données.
     const stamp = m?.fetched_at || m?.generated_at;
     updated.textContent = stamp ? `Données du ${fmtDataDate.format(new Date(stamp))}` : "";
     updated.title = m?.generated_at ? `Site généré le ${fmtDataDate.format(new Date(m.generated_at))}` : "";
@@ -373,8 +377,8 @@ function renderDataInfo() {
 }
 
 if (MODE === "static") {
-  // Version en ligne (protégée par mot de passe) : déconnexion à la place.
-  document.getElementById("refresh").outerHTML = `<a class="text-btn" href="/logout">Se déconnecter</a>`;
+  // Version en ligne (protégée par mot de passe) : déconnexion en plus.
+  document.querySelector(".foot-actions").insertAdjacentHTML("beforeend", `<a class="text-btn" href="/logout">Se déconnecter</a>`);
 }
 
 async function loadMeta() {
@@ -385,25 +389,79 @@ async function loadMeta() {
   renderDataInfo();
 }
 
-document.getElementById("refresh")?.addEventListener("click", async (e) => {
-  const btn = e.currentTarget;
-  btn.disabled = true;
-  btn.textContent = "Actualisation…";
+// --- Bouton « Actualiser » ---------------------------------
+// En local, FastAPI retélécharge les données pendant l'appel. En ligne,
+// middleware.js lance la GitHub Action (environ 2 minutes) et on en suit l'état,
+// même si l'app a été fermée puis rouverte entre-temps.
+const REFRESH_KEY = "gameday.refresh";
+const REFRESH_POLL_MS = 10 * 1000;
+const REFRESH_MAX_MS = 20 * 60 * 1000;
+const refreshBtn = document.getElementById("refresh");
+
+function refreshState(text, busy = false) {
+  const info = document.getElementById("refresh-info");
+  info.textContent = text;
+  info.hidden = !text;
+  refreshBtn.disabled = busy;
+  refreshBtn.textContent = busy ? "Actualisation…" : "Actualiser";
+}
+
+async function showNewData() {
+  await loadMeta();
+  nav.restore = window.scrollY;
+  await route();
+}
+
+function pendingRefresh() {
   try {
-    await api("/api/refresh", { method: "POST" });
-    await loadMeta();
-    nav.restore = window.scrollY;
-    await route();
-    btn.textContent = "Actualiser";
-    btn.title = "Retélécharger les données nflverse";
-  } catch (err) {
-    btn.textContent = "Échec, réessayer";
-    btn.title = err.message;
-    console.error(err);
-  } finally {
-    btn.disabled = false;
+    const p = JSON.parse(localStorage.getItem(REFRESH_KEY));
+    return p && Date.now() - p.at < REFRESH_MAX_MS ? p : null;
+  } catch { return null; }
+}
+
+async function followRefresh(p) {
+  refreshState("Actualisation en cours, environ 2 minutes. Tu peux continuer à utiliser l'app.", true);
+  let status = "queued";
+  while (Date.now() - p.at < REFRESH_MAX_MS) {
+    try {
+      ({ status } = await request(`/api/refresh?since=${encodeURIComponent(p.since)}`, { cache: "no-store" }));
+    } catch { /* réseau coupé un instant : on réessaie */ }
+    if (status === "success" || status === "failure") break;
+    await new Promise((r) => setTimeout(r, REFRESH_POLL_MS));
   }
+  localStorage.removeItem(REFRESH_KEY);
+  revalidate = true;
+  // C'est la date des données qui fait foi : l'Action signale aussi en échec un
+  // match en retard, alors que le site vient d'être mis à jour.
+  const meta = await api("/api/meta");
+  if ((meta.fetched_at || meta.generated_at || "") !== p.before) {
+    if ((meta.fetched_at || meta.generated_at) !== metaStamp()) await showNewData();
+    refreshState("Données actualisées.");
+  } else if (status === "success") refreshState("Rien de nouveau : les données étaient déjà à jour.");
+  else if (status === "failure") refreshState("L'actualisation a échoué. Le site garde les données précédentes.");
+  else refreshState("L'actualisation prend plus de temps que prévu. Reviens voir plus tard.");
+}
+
+const refreshFailed = (err) => { console.error(err); refreshState(`Échec : ${err.message}`); };
+
+refreshBtn.addEventListener("click", async () => {
+  try {
+    if (MODE === "api") {
+      refreshState("", true);
+      await api("/api/refresh", { method: "POST" });
+      await showNewData();
+      refreshState("Données actualisées.");
+      return;
+    }
+    refreshState("Lancement de l'actualisation.", true);
+    const { since } = await request("/api/refresh", { method: "POST" });
+    const p = { since, at: Date.now(), before: metaStamp() };
+    localStorage.setItem(REFRESH_KEY, JSON.stringify(p));
+    await followRefresh(p);
+  } catch (err) { refreshFailed(err); }
 });
+
+if (MODE === "static" && pendingRefresh()) followRefresh(pendingRefresh()).catch(refreshFailed);
 
 // Sélecteur segmenté : des boutons, avec un curseur qui glisse.
 function segmented(items, current, label) {
