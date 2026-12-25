@@ -491,6 +491,15 @@ main { max-width: calc(var(--max) + 2 * var(--gutter)); min-height: 70vh; margin
 .podium .p1 .pod-value { font-size: 1.625rem; }
 .rk-n { font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .rk-value { flex: none; font-size: 1.1875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Suite du classement : une ligne par joueur, sous le podium. */
+.rk-list { max-width: 720px; margin-inline: auto; }
+ol.group.rk-list > .pl { align-items: center; gap: 8px; padding: 8px 12px 8px 8px; }
+ol.group.rk-list > .pl + .pl::before { left: 84px; }
+.rk-list .rk-n { flex: none; width: 24px; text-align: right; font-size: 0.9375rem; }
+.rk-list .pl-main { flex: 1; margin-left: 4px; }
+.rk-list .pl-meta { font-size: 0.8125rem; white-space: nowrap; }
+.rk-list .pl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rk-list .is-low :is(.pl-name, .rk-value) { color: var(--text-2); }
 .sheet .options { margin-top: 12px; }
 .is-low { color: var(--text-2); }
 .is-low .headshot { opacity: 0.55; }
@@ -542,10 +551,8 @@ main { max-width: calc(var(--max) + 2 * var(--gutter)); min-height: 70vh; margin
 a.fut, .podium .fut, a .fut { transition: transform 0.3s var(--ease); }
 a.fut.is-pressed, a.is-pressed .fut { transform: scale(0.97); transition-duration: 0.08s; }
 .fut-cell { width: 100%; max-width: 220px; min-width: 0; }
-/* Sous la carte : la valeur ou les infos, alignées sur le fond de la carte. */
+/* Sous la carte : les infos, alignées sur le fond de la carte. */
 .fut-sub { display: flex; align-items: baseline; justify-content: center; gap: 8px; padding: 6px 0 10px; font-size: 0.8125rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.fut-sub .rk-value { color: var(--text); }
-.is-low .fut-sub .rk-value { color: var(--text-2); }
 .rt-sub { display: grid; justify-items: center; gap: 2px; text-align: center; }
 .rt-sub > * { max-width: 100%; }
 .fut-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); justify-items: center; list-style: none; padding: 0; }
