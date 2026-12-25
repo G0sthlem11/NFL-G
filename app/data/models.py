@@ -267,7 +267,7 @@ class Meta(BaseModel):
 
 
 class RankingRow(BaseModel):
-    """Titulaire d'une équipe à un poste (app/data/rankings.py)."""
+    """Un joueur classé à son poste (app/data/rankings.py)."""
 
     rank: int  # rang par moyenne par match (non éligibles en fin de classement)
     player_id: str
@@ -280,7 +280,6 @@ class RankingRow(BaseModel):
     eligible: bool  # au moins min_games matchs joués
     score_total: float
     score_avg: float  # score_total / games
-    has_page: bool = True  # False : aucune stat cette saison, donc pas de fiche
     totals: PlayerLine  # totaux de la saison, toutes équipes confondues
 
 
@@ -293,7 +292,40 @@ class PositionRanking(BaseModel):
 class Rankings(BaseModel):
     season: int
     min_games: int
+    top: int  # nombre de joueurs affichés par poste
     positions: list[PositionRanking] = []
+
+
+# --- Équipe type (app/data/best.py) -----------------------------------------
+class BestPlayer(MatchPlayer):
+    """Un joueur de l'équipe type, avec ses stats de la semaine ou de la saison."""
+
+    slot: str  # poste occupé : « QB », « EDGE »…
+    score: float | None = None  # score du match, ou moyenne par match
+    note: int | None = None  # note maison sur 99 (app/data/best.py)
+    games: int = 1
+
+
+class BestLine(BaseModel):
+    """La ligne offensive retenue, notée en bloc (moyennes par match)."""
+
+    team: str
+    games: int
+    rushing_yards: float
+    sacks: float  # concédés
+    qb_hits: float  # concédés
+    score: float
+    note: int | None = None
+
+
+class BestTeam(BaseModel):
+    season: int
+    week: int | None = None  # None : saison
+    min_games: int  # matchs joués au minimum
+    pressures: bool  # les pressions PFR comptent dans les scores
+    offense: list[BestPlayer] = []
+    defense: list[BestPlayer] = []
+    line: BestLine | None = None
 
 
 # --- Effectifs (app/data/rosters.py) ---------------------------------------

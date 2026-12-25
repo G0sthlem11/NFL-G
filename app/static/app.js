@@ -2,10 +2,10 @@
 //   #/                 semaine courante
 //   #/week/8           semaine
 //   #/game/<id>        match
-//   #/standings        équipes : classement
-//   #/rosters          équipes : effectifs, puis #/roster/HOU
+//   #/standings        équipes : classement, puis #/roster/HOU (#/rosters y mène aussi)
 //   #/rankings/WR      joueurs par poste
 //   #/player/<id>      joueur
+//   #/best/15          équipe type d'une semaine (#/best : la dernière complète), #/best/season : de la saison
 "use strict";
 
 const TZ = "Europe/Paris";
@@ -149,6 +149,7 @@ const isWeekHash = (h) => /^#\/(week\/\d+)?$/.test(h || "#/");
 function tabOf(h) {
   if (/^#\/(standings|rosters?)(\/|$)/.test(h)) return "teams";
   if (/^#\/rankings(\/|$)/.test(h)) return "players";
+  if (/^#\/best(\/|$)/.test(h)) return "best";
   return isWeekHash(h) ? "week" : null;
 }
 const isRoot = (h) => tabOf(h) !== null && !/^#\/roster\//.test(h);
@@ -404,23 +405,15 @@ document.getElementById("refresh")?.addEventListener("click", async (e) => {
   }
 });
 
-// Sélecteur segmenté : liens (vues) ou boutons, avec un curseur qui glisse.
+// Sélecteur segmenté : des boutons, avec un curseur qui glisse.
 function segmented(items, current, label) {
   const i = Math.max(0, items.findIndex((x) => x.key === current));
   return `
     <div class="seg" role="group" aria-label="${esc(label)}" style="--n:${items.length};--i:${i}">
       <span class="seg-thumb" aria-hidden="true"></span>
-      ${items.map((x) => (x.href
-        ? `<a href="${x.href}"${x.key === current ? ' aria-current="page"' : ""}>${x.html}</a>`
-        : `<button type="button" data-seg="${esc(x.key)}" aria-pressed="${x.key === current}">${x.html}</button>`)).join("")}
+      ${items.map((x) => `<button type="button" data-seg="${esc(x.key)}" aria-pressed="${x.key === current}">${x.html}</button>`).join("")}
     </div>`;
 }
-
-// Onglet Équipes : deux vues, chacune à son adresse.
-const teamsSwitch = (current) => segmented([
-  { key: "standings", href: "#/standings", html: "Classement" },
-  { key: "rosters", href: "#/rosters", html: "Effectifs" },
-], current, "Vue");
 
 // --- Page semaine -----------------------------------------------------
 // Couleur d'équipe (barres de comparaison, classe .team-bg) : couleur choisie au build pour chaque thème selon son
@@ -574,13 +567,13 @@ function weekStrip(current) {
   return `<nav class="strip week-strip" aria-label="Semaines">${regular.join("")}<span class="strip-gap"></span>${PLAYOFFS.map((p) => pill(p.week, p.short, p.label)).join("")}</nav>`;
 }
 
-// Feuille : toutes les semaines, puis les playoffs.
-function openWeeks() {
-  const current = shownWeek();
+// Feuille : toutes les semaines, puis les playoffs. pick(semaine) : au choix ;
+// playedOnly : seulement les semaines commencées.
+function openWeeks(current = shownWeek(), pick = goWeek, playedOnly = false) {
   const cell = (week, short, title) => {
     const info = weekInfo(week);
     const note = !info ? "" : info.finals === info.games ? "Terminé" : info.finals ? "En cours" : "À venir";
-    return `<button type="button" class="week-cell" data-week="${week}" aria-label="${esc(title)}${note ? `, ${note}` : ", pas encore au calendrier"}"${week === current ? ' aria-current="true"' : ""}${info ? "" : " disabled"}>
+    return `<button type="button" class="week-cell" data-week="${week}" aria-label="${esc(title)}${note ? `, ${note}` : ", pas encore au calendrier"}"${week === current ? ' aria-current="true"' : ""}${info && (info.finals || !playedOnly) ? "" : " disabled"}>
       <span class="wc-n">${esc(short)}</span></button>`;
   };
   const regular = state.meta.weeks.filter((w) => w.week <= 18).map((w) => cell(w.week, String(w.week), w.label)).join("");
@@ -590,7 +583,7 @@ function openWeeks() {
     <div class="week-grid">${PLAYOFFS.map((p) => cell(p.week, p.short, p.label)).join("")}</div>`);
   s.body.addEventListener("click", (e) => {
     const b = e.target.closest("[data-week]");
-    if (b) closeSheetThen(() => goWeek(Number(b.dataset.week)));
+    if (b) closeSheetThen(() => pick(Number(b.dataset.week)));
   });
 }
 
@@ -956,7 +949,7 @@ function keyPlayers(k) {
     </section>`;
 }
 
-function mvpCard(k) {
+function mvpCard(k, ratings) {
   if (!k?.mvp) return "";
   const { player: p, category } = k.mvp;
   const stats = { qb: qbStats, offense: offenseStats, kicker: kickerStats, defense: (x) => defenseStats(x, k.pressures_available) }[category](p);
@@ -965,7 +958,7 @@ function mvpCard(k) {
       <h2 class="group-label">MVP du match</h2>
       <div class="group mvp pl">
         <div class="mvp-id">
-          ${headshot(p, "lg")}
+          ${futCard(p, { rating: ratings.get(p.player_id) ?? null })}
           <div>
             <p class="mvp-name">${playerLink(p)}</p>
             <p class="pl-meta">${teamBadge(p.team, { size: 20 })}<span>${posOf(p, "")}</span></p>
@@ -1031,6 +1024,7 @@ async function renderGame(gameId) {
     if (seq === state.routeSeq) setMessage(err.status === 404 ? "Match introuvable." : `Erreur : ${err.message}`, true);
     return;
   }
+  const ratings = d.key_players?.mvp ? await loadRatings() : null;
   if (seq !== state.routeSeq) return;
   const g = d.game;
   document.title = `${g.away_team} – ${g.home_team}, ${g.week_label} — NFL Gameday`;
@@ -1041,7 +1035,7 @@ async function renderGame(gameId) {
   const pending = `<p class="group group-empty">Stats en attente de publication. nflverse les publie en général quelques heures après le match ; elles apparaîtront à la prochaine mise à jour.</p>`;
   const body = g.status !== "final" ? ""
     : g.stats_pending ? `${quarterTable(g)}${pending}`
-    : `<div class="game-cols"><div>${quarterTable(g)}${mvpCard(d.key_players)}</div>${teamStatsTable(g, d.away_stats, d.home_stats)}</div>
+    : `<div class="game-cols"><div>${quarterTable(g)}${mvpCard(d.key_players, ratings)}</div>${teamStatsTable(g, d.away_stats, d.home_stats)}</div>
        ${keyPlayers(d.key_players)}`;
   paint(`<article class="match">${scoreboard(g)}${body}</article>`);
 }
@@ -1049,19 +1043,6 @@ async function renderGame(gameId) {
 // --- Conférences : AFC ou NFC sur mobile, les deux sur bureau -------------
 state.conf = "AFC";
 const confSwitch = () => segmented(["AFC", "NFC"].map((c) => ({ key: c, html: c })), state.conf, "Conférence");
-
-// Cadre des deux vues de l'onglet Équipes. conf(c) : contenu d'une conférence.
-function teamsPage(current, sub, conf, tools = "") {
-  return `
-    <header class="page-head"><h1 class="page-title">Équipes</h1></header>
-    ${teamsSwitch(current)}
-    <div class="confs" data-conf="${state.conf}">
-      <div class="conf-switch">${confSwitch()}</div>
-      ${tools}
-      ${["AFC", "NFC"].map((c) => `<section class="conf" data-c="${c}"><h2 class="section-h">${c}</h2><div class="conf-grid">${conf(c)}</div></section>`).join("")}
-    </div>
-    <p class="note">${sub}</p>`;
-}
 
 // Fait glisser le curseur d'un sélecteur vers le bouton b.
 function pickSegment(b) {
@@ -1073,17 +1054,6 @@ function pickSegment(b) {
 }
 
 view.addEventListener("click", (e) => {
-  const all = e.target.closest("[data-all-cols]");
-  if (all) {
-    state.allCols = !state.allCols;
-    const box = all.closest(".confs");
-    box.classList.toggle("is-all", state.allCols);
-    all.setAttribute("aria-pressed", String(state.allCols));
-    // Un léger défilement montre que d'autres colonnes suivent.
-    box.querySelectorAll(".table-scroll").forEach((t) => t.scrollTo({ left: state.allCols ? 76 : 0, behavior: anim.reduced() ? "auto" : "smooth" }));
-    all.textContent = state.allCols ? "Moins de colonnes" : "Toutes les colonnes";
-    return;
-  }
   const b = e.target.closest(".conf-switch [data-seg]");
   if (b && pickSegment(b)) {
     const box = b.closest(".confs");
@@ -1097,33 +1067,20 @@ view.addEventListener("click", (e) => {
 });
 
 // --- Classement -------------------------------------------------------
-const fmtPct = (v) => (v === null || v === undefined ? "—" : v.toFixed(3).replace(/^0(?=\.)/, ""));
 const fmtDiff = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0");
 
 function standingsTable(d) {
-  const cols = [
-    ["Bilan", "Victoires-défaites(-nuls)", (r) => record(r), "is-strong"],
-    ["%", "Pourcentage de victoires", (r) => fmtPct(r.pct)],
-    ["Diff.", "Différence de points", (r) => fmtDiff(r.diff)],
-    ["Série", "Série en cours", (r) => dash(r.streak)],
-    ["PM", "Points marqués", (r) => r.points_for, "opt"],
-    ["PE", "Points encaissés", (r) => r.points_against, "opt"],
-    ["Div.", "Bilan en division", (r) => esc(r.div_record), "opt"],
-    ["Conf.", "Bilan en conférence", (r) => esc(r.conf_record), "opt"],
-    ["Dom.", "Bilan à domicile", (r) => esc(r.home_record), "opt"],
-    ["Ext.", "Bilan à l'extérieur", (r) => esc(r.away_record), "opt"],
-  ];
-  const cls = (c) => (c ? ` class="${c}"` : "");
   return `
     <div class="division">
       <h3 class="group-label">${esc(d.name)}</h3>
-      <div class="group table-scroll">
+      <div class="group">
         <table class="data standings">
-          <thead><tr><th scope="col"><span class="visually-hidden">Équipe</span></th>${cols.map(([k, t, , c]) => `<th scope="col" title="${esc(t)}"${cls(c === "opt" && c)}>${k}</th>`).join("")}</tr></thead>
+          <thead><tr><th scope="col"><span class="visually-hidden">Équipe</span></th><th scope="col" title="Victoires-défaites(-nuls)">Bilan</th><th scope="col" title="Différence de points">Diff.</th></tr></thead>
           <tbody>${d.rows.map((r) => `
             <tr data-href="${rosterHref(r.team)}">
               <th scope="row"><a class="st-team" href="${rosterHref(r.team)}" title="${esc(r.name)}">${logoPicture(r.team, 26)}<span>${esc(teamNick(r.team))}</span></a></th>
-              ${cols.map(([, , f, c]) => `<td${cls(c)}>${f(r)}</td>`).join("")}
+              <td class="is-strong">${record(r)}</td>
+              <td>${fmtDiff(r.diff)}</td>
             </tr>`).join("")}</tbody>
         </table>
       </div>
@@ -1131,7 +1088,7 @@ function standingsTable(d) {
 }
 
 async function renderStandings() {
-  document.title = "Classement des équipes — NFL Gameday";
+  document.title = "Équipes — NFL Gameday";
   setBar({ title: "Équipes" });
   loadingLater();
   const seq = state.routeSeq;
@@ -1143,11 +1100,14 @@ async function renderStandings() {
     return;
   }
   if (seq !== state.routeSeq) return;
-  paint(teamsPage("standings",
-    `Saison régulière ${state.meta.season}, calculée à partir des résultats. Départage simplifié : confrontations directes, division, conférence, différence de points.`,
-    (c) => divisions.filter((d) => d.conference === c).map(standingsTable).join(""),
-    `<button type="button" class="text-btn cols-btn" data-all-cols aria-pressed="${!!state.allCols}">${state.allCols ? "Moins de colonnes" : "Toutes les colonnes"}</button>`));
-  view.querySelector(".confs").classList.toggle("is-all", !!state.allCols);
+  paint(`
+    <header class="page-head"><h1 class="page-title">Équipes</h1></header>
+    <p class="page-sub">Choisis une équipe pour voir son effectif</p>
+    <div class="confs" data-conf="${state.conf}">
+      <div class="conf-switch">${confSwitch()}</div>
+      ${["AFC", "NFC"].map((c) => `<section class="conf" data-c="${c}"><h2 class="section-h">${c}</h2><div class="divisions">${divisions.filter((d) => d.conference === c).map(standingsTable).join("")}</div></section>`).join("")}
+    </div>
+    <p class="note">Saison régulière ${state.meta.season}, calculée à partir des résultats. Départage simplifié : confrontations directes, division, conférence, différence de points.</p>`);
 }
 
 // --- Stats par poste (fiches joueurs et classements) ---------------------
@@ -1287,10 +1247,11 @@ async function renderPlayer(playerId) {
     if (seq === state.routeSeq) setMessage(err.status === 404 ? "Joueur introuvable." : `Erreur : ${err.message}`, true);
     return;
   }
+  const ratings = await loadRatings();
   if (seq !== state.routeSeq) return;
   document.title = `${p.name} — NFL Gameday`;
   setBar({ title: p.name, back: { href: "#/rankings", label: "Joueurs" } });
-  paint(playerPage(p));
+  paint(playerPage(p, ratings));
 }
 
 // Blocs de stats d'un joueur : les stats clés de son poste (QB, offensif,
@@ -1312,7 +1273,7 @@ function playerBlocks(p) {
   return { totals: blocks, log: blocks.slice(0, 2) };
 }
 
-function playerPage(p) {
+function playerPage(p, ratings) {
   const { totals, log } = playerBlocks(p);
   const multi = log.length > 1;
   const start = (bi, i) => (bi > 0 && i === 0 ? ' class="is-start"' : "");
@@ -1328,8 +1289,8 @@ function playerPage(p) {
       </tr>`;
   }).join("");
   return `
-    <header class="player-head">
-      ${headshot(p, "lg")}
+    <header class="player-head has-card">
+      ${futCard({ ...p, team: p.teams[p.teams.length - 1] }, { rating: ratings.get(p.player_id) ?? null })}
       <div>
         <h1 class="page-title player-name">${esc(p.name)}</h1>
         <p class="player-meta">${p.position ? `<span>${esc(p.position)}</span>` : ""}${teams}<span>${p.games_played} match${p.games_played > 1 ? "s" : ""}</span></p>
@@ -1379,33 +1340,35 @@ async function loadRankings() {
 
 const rkScore = (r) => (state.rk.mode === "avg" ? r.score_avg : r.score_total);
 
-// Rang selon le mode : score décroissant, joueurs sous le minimum de matchs
-// à la fin ; puis tri d'affichage choisi (ils restent à la fin).
+// Un pourcentage de passes n'est comparable qu'avec assez de passes : au moins
+// 10 tentées par match, sinon le joueur passe en fin de liste.
+const MIN_ATTEMPTS = 10;
+
+// Les meilleurs joueurs du poste (state.rk.data.top) pour la valeur triée,
+// puis l'ordre d'affichage. Tri par nom, équipe ou matchs : les meilleurs au
+// score. r.rk : rang au score. Joueurs sous le minimum de matchs à la fin.
 function rkRanked(pos, sort) {
-  const other = (r) => (state.rk.mode === "avg" ? r.score_total : r.score_avg);
-  const ranked = [...pos.rows].sort((a, b) => (b.eligible - a.eligible) || rkScore(b) - rkScore(a)
+  const top = state.rk.data.top;
+  const avg = state.rk.mode === "avg";
+  const other = (r) => (avg ? r.score_total : r.score_avg);
+  const byScore = [...pos.rows].sort((a, b) => (b.eligible - a.eligible) || rkScore(b) - rkScore(a)
     || other(b) - other(a) || a.name.localeCompare(b.name, "fr"));
-  ranked.forEach((r, i) => { r.rk = i + 1; });
+  byScore.forEach((r, i) => { r.rk = i + 1; });
   const { key, desc } = sort;
-  if (key === "rank") return desc ? [...ranked].reverse().sort((a, b) => b.eligible - a.eligible) : ranked;
-  const groups = STAT_GROUPS[pos.score];
-  const games = (r) => (state.rk.mode === "avg" ? r.games : null);
-  let val;
-  if (key === "name") val = (r) => r.name;
-  else if (key === "team") val = (r) => r.team;
-  else if (key === "games") val = (r) => r.games;
-  else if (key === "score") val = rkScore;
-  else {
-    const [gi, i] = key.split(".").map(Number);
-    const c = groups[gi].cols[i];
-    val = (r) => statSortValue(c, r.totals, games(r));
+  if (key === "rank" || key === "score") {
+    const rows = byScore.slice(0, top);
+    return desc === (key === "rank") ? rows.reverse().sort((a, b) => b.eligible - a.eligible) : rows;
   }
-  const cmp = (a, b) => {
-    const x = val(a), y = val(b);
-    const d = typeof x === "string" ? x.localeCompare(y, "fr") : x - y;
-    return desc ? -d : d;
-  };
-  return ranked.sort((a, b) => (b.eligible - a.eligible) || cmp(a, b) || a.rk - b.rk);
+  if (["name", "team", "games"].includes(key)) {
+    const cmp = (a, b) => (key === "games" ? a.games - b.games : a[key].localeCompare(b[key], "fr"));
+    return byScore.slice(0, top).sort((a, b) => (b.eligible - a.eligible) || (desc ? -cmp(a, b) : cmp(a, b)) || a.rk - b.rk);
+  }
+  const [gi, i] = key.split(".").map(Number);
+  const c = STAT_GROUPS[pos.score][gi].cols[i];
+  const ok = (r) => r.eligible && (c.type !== "pct" || (r.totals.attempts || 0) >= MIN_ATTEMPTS * r.games);
+  const val = (r) => statSortValue(c, r.totals, avg ? r.games : null);
+  const rows = byScore.sort((a, b) => (ok(b) - ok(a)) || val(b) - val(a) || a.rk - b.rk).slice(0, top);
+  return desc ? rows : rows.sort((a, b) => (ok(b) - ok(a)) || val(a) - val(b) || a.rk - b.rk);
 }
 
 // Stats du poste, dans l'ordre des colonnes. Clé "g.i" : bloc, colonne.
@@ -1416,10 +1379,13 @@ function rkStats(pos) {
 }
 const RK_BY_SCORE = { key: "rank", desc: false };
 const rkMetric = (pos) => rkStats(pos).find((s) => s.key === state.rk.metric) || { key: "score", title: "Score" };
-const rkValue = (m, r) => (!r.games ? "—" : m.c ? statText(m.c, r.totals, state.rk.mode === "avg" ? r.games : null) : nfAvg.format(rkScore(r)));
+const rkValue = (m, r) => (m.c ? statText(m.c, r.totals, state.rk.mode === "avg" ? r.games : null) : nfAvg.format(rkScore(r)));
 // Titre court d'une stat : il tient sur une ligne à 360 px.
 const rkTitle = (m) => m.title.replace(/ \(.*\)| réussis? ?\/ tentés| réussi$/, "").replace("Pourcentage de passes", "Passes").replace("long field goal", "long FG");
 const rkHref = (r) => `#/player/${encodeURIComponent(r.player_id)}`;
+
+// Couronne du premier, en or (couleur dans styles.css).
+const CROWN = `<svg class="crown" viewBox="0 0 32 24" aria-hidden="true" focusable="false"><path d="M5.600 18.500 3.200 7.600a.9.9 0 0 1 1.400-.9l6 4.300 4.600-7.700a.95.95 0 0 1 1.600 0l4.600 7.700 6-4.300a.9.9 0 0 1 1.400.9l-2.400 10.900z"/><rect x="5.600" y="20" width="20.800" height="2.600" rx="1.300"/></svg>`;
 
 // Vue simple : podium, puis une ligne par joueur, avec une seule valeur.
 // Le rang est celui de la valeur affichée.
@@ -1427,32 +1393,21 @@ function rkSimple(pos) {
   const m = rkMetric(pos);
   const rows = rkRanked(pos, m.c ? { key: m.key, desc: true } : RK_BY_SCORE);
   const top = rows.slice(0, 3).every((r) => r.eligible) && rows.length > 3 ? rows.slice(0, 3) : [];
-  const names = (r) => {
-    const i = r.name.indexOf(" ");
-    return i < 0 ? `<b>${esc(r.name)}</b>` : `<span>${esc(r.name.slice(0, i))}</span> <b>${esc(r.name.slice(i + 1))}</b>`;
-  };
+  const card = (r, href) => futCard(r, { rating: r.eligible ? futRating(pos.rows, r.player_id) : null, position: pos.key, href });
   return `
     ${top.length ? `<ol class="podium">${top.map((r, i) => `
       <li class="p${i + 1}"><a href="${rkHref(r)}">
-        <span class="pod-rank">${i ? `${i + 1}e` : "1er"}</span>
-        ${headshot(r, "lg")}
-        <span class="pod-name">${names(r)}</span>
+        <span class="pod-rank">${i ? `${i + 1}e` : `${CROWN}<span class="visually-hidden">1er</span>`}</span>
+        ${card(r)}
         <span class="pod-value">${rkValue(m, r)}</span>
-        ${teamBadge(r.team, { size: 18, lazy: false })}
       </a></li>`).join("")}</ol>` : ""}
-    <ol class="group rk-list" start="${top.length + 1}">${rows.slice(top.length).map((r, i) => `
-      <li class="pl rk-pl${r.eligible ? "" : " is-low"}">
-        <span class="rk-n">${top.length + i + 1}</span>
-        ${headshot(r)}
-        <div class="pl-main">
-          <p class="pl-name">${playerLink(r)}</p>
-          <p class="pl-meta">${teamBadge(r.team, { size: 18 })}${r.eligible ? "" : `<span>${r.games} match${r.games > 1 ? "s" : ""}</span>`}</p>
-        </div>
-        <span class="rk-value">${rkValue(m, r)}</span>
+    <ol class="fut-grid" start="${top.length + 1}">${rows.slice(top.length).map((r, i) => `
+      <li class="fut-cell${r.eligible ? "" : " is-low"}">
+        ${card(r, rkHref(r))}
+        <p class="fut-sub"><span class="rk-n">${top.length + i + 1}</span><b class="rk-value">${rkValue(m, r)}</b>${r.eligible ? "" : `<span>${r.games} match${r.games > 1 ? "s" : ""}</span>`}</p>
       </li>`).join("")}</ol>`;
 }
 
-// Vue détaillée : toutes les stats, tri par les en-têtes. # : rang au score.
 function rkTable(pos) {
   const rows = rkRanked(pos, state.rk.sort);
   const { key, desc } = state.rk.sort;
@@ -1478,9 +1433,9 @@ function rkTable(pos) {
           </tr>
         </thead>
         <tbody>${rows.map((r) => `
-          <tr${r.has_page === false ? "" : ` data-href="${rkHref(r)}"`}${r.eligible ? "" : ` class="is-low" title="Moins de ${state.rk.data.min_games} matchs joués"`}>
+          <tr data-href="${rkHref(r)}"${r.eligible ? "" : ` class="is-low" title="Moins de ${state.rk.data.min_games} matchs joués"`}>
             <td class="rk-rank">${r.rk}</td>
-            <th scope="row" class="rk-who"><span class="t-player">${headshot(r)}${r.has_page === false ? `<span>${esc(r.name)}</span>` : `<a href="${rkHref(r)}">${esc(r.name)}</a>`}</span></th>
+            <th scope="row" class="rk-who"><span class="t-player">${headshot(r)}<a href="${rkHref(r)}">${esc(r.name)}</a></span></th>
             <td class="is-left">${teamBadge(r.team, { size: 22 })}</td>
             <td>${r.games}</td>
             ${stats.map((s) => `<td${s.start ? ' class="is-start"' : ""}>${rkValue(s, r)}</td>`).join("")}
@@ -1504,7 +1459,7 @@ function rkBody(pos) {
       <button type="button" class="text-btn" data-table>${table ? "Vue simple" : "Détails"}</button>
     </div>
     ${table ? rkTable(pos) : rkSimple(pos)}
-    <p class="note">Titulaires actuels, selon le depth chart du jour. Leurs stats couvrent toute la saison, y compris avec une autre équipe. Sous ${state.rk.data.min_games} matchs joués, un joueur passe en fin de liste.</p>`;
+    <p class="note">Équipe actuelle de chaque joueur. Les stats couvrent toute la saison, y compris avec une autre équipe. Sous ${state.rk.data.min_games} matchs joués, un joueur est grisé ou absent.${rkMetric(pos).c?.type === "pct" ? ` Pourcentage classé à partir de ${MIN_ATTEMPTS} passes tentées par match.` : ""}</p>`;
 }
 
 const rkStrip = (data, current) => `
@@ -1519,7 +1474,7 @@ function centerPill(strip, smooth) {
   strip.scrollTo({ left: a.offsetLeft - (strip.clientWidth - a.offsetWidth) / 2, behavior: smooth && !anim.reduced() ? "smooth" : "auto" });
 }
 
-const rkSub = (pos) => `${esc(RK_TITLES[pos.key] || pos.key)}, titulaire actuel de chaque équipe`;
+const rkSub = (pos) => `${esc(RK_TITLES[pos.key] || pos.key)}, top ${Math.min(state.rk.data.top, pos.rows.length)}`;
 
 async function renderRankings(key) {
   setBar({ title: "Joueurs" });
@@ -1661,21 +1616,23 @@ function rosterName(p) {
 }
 
 // Mobile : le nom et le poste, puis l'état civil, puis l'université et la draft.
-function rosterItem(p) {
+function rosterItem(p, ratings) {
   const a = age(p.birth_date);
-  const meta = [p.jersey !== null && p.jersey !== undefined ? `N° ${p.jersey}` : null, a !== null ? `${a} ans` : null, height(p), weight(p)].filter(Boolean).join(" · ");
+  const list = (...x) => x.filter(Boolean).join(" · ");
+  const first = list(p.jersey !== null && p.jersey !== undefined ? `N° ${p.jersey}` : null, a !== null ? `${a} ans` : null);
   return `
-    <li class="pl rt-pl">
-      ${headshot(p)}
-      <div class="pl-main">
-        <p class="pl-name"><span>${rosterName(p)}</span><span class="rt-pos">${dash(p.position)}</span></p>
-        <p class="pl-meta">${meta}</p>
-        <p class="pl-meta rt-origin">${p.college ? collegeBadge(p, 18) : ""}<span>${draftText(p)}</span></p>
+    <li class="fut-cell">
+      ${futCard({ ...p, team: state.rt.team }, { rating: ratings.get(p.player_id) ?? null, href: p.has_page ? rkHref(p) : null })}
+      <div class="fut-sub rt-sub">
+        ${p.status_label ? `<span class="tag">${esc(p.status_label)}</span>` : ""}
+        <span>${first}${p.starter ? `<span class="dot" title="Titulaire au depth chart"></span>` : ""}</span>
+        <span>${list(height(p), weight(p))}</span>
+        ${p.college ? collegeBadge(p, 18) : ""}
+        <span>${draftText(p)}</span>
       </div>
     </li>`;
 }
 
-// Bureau : les mêmes colonnes, de même largeur, pour tous les postes.
 function rosterRow(p) {
   const a = age(p.birth_date), us = usSize(p);
   const title = us ? ` title="${esc(us)}"` : "";
@@ -1696,7 +1653,7 @@ function rosterGroup(g) {
   return `
     <section>
       <h2 class="group-label">${esc(g.label)} <span class="count">${g.players.length}</span></h2>
-      <ul class="group only-m">${g.players.map(rosterItem).join("")}</ul>
+      <ul class="fut-grid only-m">${g.players.map((p) => rosterItem(p, state.rk.data?.ratings || new Map())).join("")}</ul>
       <div class="group table-scroll only-d">
         <table class="data roster">
           <colgroup><col><col style="width:64px"><col style="width:76px"><col style="width:64px"><col style="width:88px"><col style="width:88px"><col style="width:220px"><col style="width:172px"></colgroup>
@@ -1708,43 +1665,6 @@ function rosterGroup(g) {
         </table>
       </div>
     </section>`;
-}
-
-async function renderRosters() {
-  document.title = "Effectifs — NFL Gameday";
-  setBar({ title: "Équipes" });
-  loadingLater();
-  const seq = state.routeSeq;
-  let d;
-  try {
-    d = await load("/api/rosters");
-  } catch (err) {
-    if (seq === state.routeSeq) setMessage(`Impossible de charger les effectifs : ${err.message}`, true);
-    return;
-  }
-  if (seq !== state.routeSeq) return;
-  const divisions = new Map();
-  for (const t of d.teams) {
-    const key = t.division || t.conference || "";
-    if (!divisions.has(key)) divisions.set(key, { name: key, conference: t.conference, teams: [] });
-    divisions.get(key).teams.push(t);
-  }
-  // « Houston Texans » : le surnom d'abord, la ville dessous.
-  const city = (t) => { const nick = teamNick(t.team); return t.name.endsWith(nick) ? t.name.slice(0, -nick.length).trim() : ""; };
-  paint(teamsPage("rosters", `Chaque effectif est rangé selon le depth chart. ${rosterStamp(d)}.`,
-    (c) => [...divisions.values()].filter((v) => v.conference === c).map((v) => `
-      <div class="division">
-        <h3 class="group-label">${esc(v.name)}</h3>
-        <ul class="group">${v.teams.map((t) => `
-          <li class="pl team-row">
-            ${logoPicture(t.team, 36)}
-            <div class="pl-main">
-              <p class="pl-name"><a class="player-link" href="${rosterHref(t.team)}">${esc(teamNick(t.team))}</a></p>
-              <p class="pl-meta">${esc(city(t))}</p>
-            </div>
-            <span class="team-rec">${esc(record(t))}</span>
-          </li>`).join("")}</ul>
-      </div>`).join("")).replace('class="confs"', 'class="confs is-teams"'));
 }
 
 const UNIT_SHORT = { offense: "Attaque", defense: "Défense", special: "Spéciales", out: "Réserve" };
@@ -1766,7 +1686,7 @@ function rosterBody(d) {
 }
 
 async function renderRoster(abbr) {
-  setBar({ title: "Effectif", back: { href: "#/rosters", label: "Équipes" } });
+  setBar({ title: "Effectif", back: { href: "#/standings", label: "Équipes" } });
   loadingLater();
   const seq = state.routeSeq;
   let d;
@@ -1776,11 +1696,12 @@ async function renderRoster(abbr) {
     if (seq === state.routeSeq) setMessage(err.status === 404 ? "Équipe introuvable." : `Erreur : ${err.message}`, true);
     return;
   }
+  await loadRatings();
   if (seq !== state.routeSeq) return;
   if (state.rt?.team !== d.team) state.rtUnit = null;
   state.rt = d;
   document.title = `Effectif ${d.name} — NFL Gameday`;
-  setBar({ title: teamNick(d.team), back: { href: "#/rosters", label: "Équipes" } });
+  setBar({ title: teamNick(d.team), back: { href: "#/standings", label: "Équipes" } });
   const units = rosterUnits(d);
   const current = units.some((u) => u.key === state.rtUnit) ? state.rtUnit : units[0]?.key;
   paint(`
@@ -1803,6 +1724,280 @@ view.addEventListener("click", (e) => {
   paint(rosterBody(state.rt), view.querySelector(".rt-body"));
 });
 
+// --- Carte joueur « Ultimate Team » ----------------------------------------
+// Exceptions à la nationalité « us » : { "<player_id>": "ca" } (nflverse ne la
+// fournit pas). Le drapeau correspondant va dans flags/<code>.svg.
+const FUT_FLAGS = {};
+
+// Portrait entier (épaules comprises), sans le recadrage visage de headshotUrl().
+function futPortraitUrl(url) {
+  const m = HEADSHOT_RE.exec(url || "");
+  return m ? `${m[1]}/f_auto,q_auto:best,w_800/${m[2]}` : url;
+}
+
+// Note de 70 à 99 d'après le rang au score moyen dans le poste.
+// Joueur absent du classement ou sous le minimum de matchs : pas de note.
+function futRating(rows, playerId) {
+  const ranked = rows.filter((r) => r.eligible).sort((a, b) => b.score_avg - a.score_avg);
+  const i = ranked.findIndex((r) => r.player_id === playerId);
+  if (i < 0) return null;
+  return ranked.length < 2 ? 99 : Math.round(99 - (i / (ranked.length - 1)) * 29);
+}
+
+// Notes de tous les joueurs classés : { player_id: note }. Les pages Match,
+// Joueur et Effectif s'affichent sans note si les classements ne chargent pas.
+async function loadRatings() {
+  try {
+    const d = await loadRankings();
+    if (d.ratings) return d.ratings;
+    const out = new Map();
+    d.positions.forEach((pos) => {
+      const ranked = pos.rows.filter((r) => r.eligible).sort((a, b) => b.score_avg - a.score_avg);
+      ranked.forEach((r) => out.set(r.player_id, futRating(ranked, r.player_id)));
+    });
+    d.ratings = out;
+    return out;
+  } catch {
+    return new Map();
+  }
+}
+
+// Couleur du fond : une principale presque noire ou grise ne « pète » pas,
+// on prend alors la secondaire.
+function futColor(team) {
+  const lively = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt((hex || "").slice(i, i + 2), 16));
+    return Math.max(r, g, b) - Math.min(r, g, b) > 20;
+  };
+  return [team?.color, team?.color2].find(lively) || team?.color || "#3a3a3c";
+}
+
+function futCard(p, { rating = null, position = p.position, href = null } = {}) {
+  const t = state.teams.get(p.team);
+  const space = p.name.indexOf(" ");
+  const last = space < 0 ? p.name : p.name.slice(space + 1);
+  const flag = FUT_FLAGS[p.player_id] || "us";
+  const tag = href ? "a" : "div";
+  return `
+    <${tag} class="fut"${href ? ` href="${esc(href)}"` : ' role="img"'} style="--team-card:${esc(futColor(t))}" aria-label="${esc([p.name, position, rating, t?.name].filter(Boolean).join(", "))}">
+      <div class="fut-in">
+        <div class="fut-bg">${p.headshot_url
+          ? `<img class="fut-face" src="${esc(futPortraitUrl(p.headshot_url))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="headshotFallback(this)">`
+          : silhouette("fut-face")}</div>
+        <div class="fut-top"><span class="fut-ovr">${rating ?? ""}</span><span class="fut-pos">${esc(position || "")}</span></div>
+        <div class="fut-name">${esc(last)}</div>
+        <div class="fut-badges">
+          <img class="fut-flag" src="flags/${esc(flag)}.svg" alt="">
+          ${t?.logo ? `<img class="fut-logo" src="${esc(t.logo)}" alt="">` : ""}
+        </div>
+      </div>
+    </${tag}>`;
+}
+
+// --- Équipe type (app/data/best.py) ---------------------------------------
+state.bestUnit = "offense";
+state.bestAt = {}; // carte affichée : { "adresse|unité": rang }
+
+// Semaine proposée à l'ouverture : la dernière dont tous les matchs sont joués.
+function bestDefaultWeek() {
+  const weeks = state.meta.weeks.filter((w) => w.finals);
+  return (weeks.filter((w) => w.finals === w.games).pop() || weeks.pop())?.week ?? null;
+}
+
+// Portrait en buste, détouré par la NFL (fond transparent), pour les cartes.
+function cardPhoto(p) {
+  const m = HEADSHOT_RE.exec(p.headshot_url || "");
+  if (!m) return silhouette("card-photo");
+  return `<img class="card-photo" src="${esc(`${m[1]}/c_fill,g_face,w_640,h_576,f_auto,q_auto:good/${m[2]}`)}" width="250" height="225" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="headshotFallback(this)">`;
+}
+
+// Logo sur une pastille claire, dans les deux thèmes : lisible quelle que soit
+// sa couleur (Rams, Jets…).
+function cardLogo(abbr, px) {
+  const t = state.teams.get(abbr);
+  return `<span class="card-logo">${logoImg((px <= 48 && t?.logo_sm) || t?.logo, null, px, { lazy: false })}</span>`;
+}
+
+// Une carte, de haut en bas : note et poste à gauche, équipe à droite, puis la
+// photo et le nom. Rien ne passe devant la photo.
+function bestCard({ href, label, note, slot, corner, photo, name }) {
+  return `<li><a class="card" href="${href}" aria-label="${esc(label)}"><span class="card-in">
+    <span class="card-top">
+      <span class="card-id">${note == null ? "" : `<b class="card-note">${note}</b>`}<span class="card-slot">${esc(slot)}</span></span>
+      ${corner}
+    </span>
+    ${photo}
+    <span class="card-name">${esc(name)}</span>
+  </span></a></li>`;
+}
+
+const noteLabel = (n) => (n == null ? "" : `, note ${n} sur 99`);
+
+const playerCard = (p) => bestCard({
+  href: rkHref(p), label: `${p.name}, ${p.slot}, ${teamName(p.team)}${noteLabel(p.note)}`,
+  note: p.note, slot: p.slot, corner: cardLogo(p.team, 36), photo: cardPhoto(p), name: p.name,
+});
+
+// La ligne offensive : une carte d'équipe, notée en bloc.
+const lineCard = (l) => bestCard({
+  href: rosterHref(l.team), label: `Ligne offensive, ${teamName(l.team)}${noteLabel(l.note)}`,
+  note: l.note, slot: "Ligne offensive", corner: "",
+  photo: `<span class="card-photo card-team">${cardLogo(l.team, 112)}</span>`, name: teamNick(l.team),
+});
+
+// Slider : défilement natif, une carte à la fois, les voisines dépassent.
+function bestCards(d, unit) {
+  const cards = d[unit].map(playerCard);
+  if (unit === "offense" && d.line) cards.push(lineCard(d.line));
+  return `<div class="cards" data-unit="${unit}">
+    <ul class="card-track">${cards.join("")}</ul>
+    <div class="card-nav">
+      <button type="button" class="round-btn" data-card-step="-1" aria-label="Carte précédente">${CHEVRON.left}</button>
+      <span class="card-count" aria-live="polite">1 / ${cards.length}</span>
+      <button type="button" class="round-btn" data-card-step="1" aria-label="Carte suivante">${CHEVRON.right}</button>
+    </div>
+  </div>`;
+}
+
+const cardKey = (track) => `${currentHash()}|${track.closest(".cards").dataset.unit}`;
+const cardStep = (track) => (track.children.length > 1 ? track.children[1].offsetLeft - track.children[0].offsetLeft : 1);
+const cardAt = (track) => Math.max(0, Math.min(track.children.length - 1, Math.round(track.scrollLeft / cardStep(track))));
+
+function showCard(track, i, smooth = true) {
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  track.scrollTo({ left: i * cardStep(track), behavior: smooth && !calm ? "smooth" : "instant" });
+}
+
+function syncCardNav(track) {
+  const i = cardAt(track), n = track.children.length, box = track.closest(".cards");
+  const text = `${i + 1} / ${n}`, count = box.querySelector(".card-count");
+  if (count.textContent !== text) count.textContent = text;
+  box.querySelector('[data-card-step="-1"]').disabled = i === 0;
+  box.querySelector('[data-card-step="1"]').disabled = i === n - 1;
+}
+
+// Remet chaque slider visible sur la carte quittée (retour depuis une fiche,
+// passage Attaque / Défense).
+function restoreCards() {
+  view.querySelectorAll(".card-track").forEach((track) => {
+    if (!track.offsetParent) return;
+    showCard(track, state.bestAt[cardKey(track)] || 0, false);
+    syncCardNav(track);
+  });
+}
+
+view.addEventListener("scroll", (e) => {
+  const track = e.target;
+  if (!track.classList?.contains("card-track") || !track.offsetParent) return;
+  state.bestAt[cardKey(track)] = cardAt(track);
+  syncCardNav(track);
+}, { capture: true, passive: true });
+
+function bestList(d, unit) {
+  const stats = (p) => (unit === "defense" ? defenseStats(p, d.pressures) : p.slot === "QB" ? qbStats(p) : offenseStats(p));
+  return `<ul class="group">${d[unit].map((p) => `
+    <li class="pl">
+      ${headshot(p)}
+      <div class="pl-main">
+        <p class="pl-name">${playerLink(p)}</p>
+        <p class="pl-meta">${teamBadge(p.team, { size: 18 })}<span>${esc(p.slot)}${p.note == null ? "" : ` · note ${p.note}`} · score ${num(p.score)}</span></p>
+        ${stats(p)}
+      </div>
+    </li>`).join("")}${unit === "offense" && d.line ? `
+    <li class="pl">
+      ${logoPicture(d.line.team, 44)}
+      <div class="pl-main">
+        <p class="pl-name"><a class="player-link" href="${rosterHref(d.line.team)}">${esc(teamNick(d.line.team))}</a></p>
+        <p class="pl-meta">Ligne offensive${d.line.note == null ? "" : ` · note ${d.line.note}`}${d.week ? "" : ", moyennes par match"}</p>
+        ${statCells([["Yds course", num(d.line.rushing_yards)], ["Sacks subis", num(d.line.sacks)], ["QB hits subis", num(d.line.qb_hits)]])}
+      </div>
+    </li>` : ""}</ul>`;
+}
+
+function bestUnits(d) {
+  return [["offense", "Attaque"], ["defense", "Défense"]].map(([unit, label]) => `
+    <section class="best-unit" data-unit="${unit}">
+      <h2 class="section-h">${label}</h2>
+      ${bestCards(d, unit)}
+      <h3 class="group-label">Stats complètes</h3>
+      ${bestList(d, unit)}
+    </section>`).join("");
+}
+
+async function renderBest(arg) {
+  const season = arg === "season";
+  const week = season ? null : /^\d+$/.test(arg || "") ? Number(arg) : bestDefaultWeek();
+  if (week) state.bestWeek = week;
+  const info = week ? weekInfo(week) : null;
+  document.title = "Équipe type — NFL Gameday";
+  setBar({ title: "Équipe type" });
+  const shell = (sub, body) => paint(`
+    <header class="page-head"><h1 class="page-title">Équipe type</h1></header>
+    <div class="best-switch">${segmented([{ key: "week", html: "Semaine" }, { key: "season", html: "Saison" }], season ? "season" : "week", "Période")}</div>
+    <div class="best-head">
+      ${season
+        ? `<div class="rk-metric"><span class="rk-metric-t">Saison ${state.meta.season}</span><span class="rk-metric-s">${sub}</span></div>`
+        : `<button type="button" class="rk-metric" data-best-weeks aria-haspopup="dialog"><span class="rk-metric-t">${week ? esc(weekLabel(week)) : "Semaine"}${CHEVRON.down}</span><span class="rk-metric-s">${sub}</span></button>`}
+    </div>
+    ${body}`);
+  const played = info ? (info.finals === info.games ? `${info.games} matchs joués` : `${info.finals} match${info.finals > 1 ? "s" : ""} joué${info.finals > 1 ? "s" : ""} sur ${info.games}`) : "";
+  if (!season && !info?.finals) {
+    shell(info ? "À venir" : "", `<p class="state-msg">L'équipe type apparaîtra après les premiers matchs${info ? " de la semaine" : ""}.</p>`);
+    return;
+  }
+  loadingLater(view);
+  const seq = state.routeSeq;
+  let d;
+  try {
+    d = await load(`/api/best/${season ? "season" : week}`);
+  } catch (err) {
+    if (seq === state.routeSeq) shell(played, `<p class="state-msg is-error">Impossible de charger l'équipe type : ${esc(err.message)}</p>`);
+    return;
+  }
+  if (seq !== state.routeSeq) return;
+  if (!d.defense.length) {
+    shell(played, `<p class="state-msg">Stats en attente de publication.</p>`);
+    return;
+  }
+  shell(season ? `Moyenne par match, ${d.min_games} matchs joués au minimum` : played, `
+    <div class="best" data-show-unit="${state.bestUnit}">
+      <div class="best-side">${segmented([{ key: "offense", html: "Attaque" }, { key: "defense", html: "Défense" }], state.bestUnit, "Unité")}</div>
+      <div class="best-units">${bestUnits(d)}</div>
+    </div>
+    <p class="note">Les meilleurs de chaque poste, avec le même score que la page Joueurs. La note sur 99 est calculée par l'app, ce n'est pas la note Madden : 99 est ${season ? "la meilleure moyenne de la saison à ce poste, 60 la moyenne médiane" : "le meilleur match de la saison à ce poste, 60 un match moyen"}. La ligne offensive est notée en bloc : yards à la course, moins les sacks et les QB hits concédés.${season ? " Les stats affichées sont les totaux de la saison." : ""}${d.pressures ? "" : " Les pressions ne sont pas encore publiées pour tous les matchs : elles ne comptent pas."}</p>`);
+  restoreCards();
+}
+
+view.addEventListener("click", (e) => {
+  const step = e.target.closest("[data-card-step]");
+  if (step) {
+    const track = step.closest(".cards").querySelector(".card-track");
+    showCard(track, cardAt(track) + Number(step.dataset.cardStep));
+    return;
+  }
+  // Toucher une carte voisine l'amène au centre ; la carte centrale s'ouvre.
+  const li = e.target.closest(".card-track > li");
+  if (li) {
+    const track = li.parentElement, i = [...track.children].indexOf(li);
+    if (e.detail && i !== cardAt(track)) { e.preventDefault(); showCard(track, i); }
+    return;
+  }
+  if (e.target.closest("[data-best-weeks]")) {
+    openWeeks(state.bestWeek, (w) => go(`#/best/${w}`, { replace: true }), true);
+    return;
+  }
+  const b = e.target.closest(".best-switch [data-seg], .best-side [data-seg]");
+  if (!b || !pickSegment(b)) return;
+  if (b.closest(".best-switch")) {
+    go(`#/best/${b.dataset.seg === "season" ? "season" : state.bestWeek ?? ""}`, { replace: true });
+    return;
+  }
+  const best = b.closest(".best");
+  best.dataset.showUnit = state.bestUnit = b.dataset.seg;
+  restoreCards();
+  anim.enter(best.querySelector(".best-units"), 0);
+});
+
 // --- Routage ----------------------------------------------------------
 async function route(quiet = false) {
   state.routeSeq += 1;
@@ -1812,10 +2007,10 @@ async function route(quiet = false) {
   const [page, arg] = currentHash().replace(/^#\/?/, "").split("/").filter(Boolean);
   if (page === "week" && /^\d+$/.test(arg || "")) return renderWeek(Number(arg), quiet);
   if (page === "game" && arg) return renderGame(decodeURIComponent(arg));
-  if (page === "standings") return renderStandings();
+  if (page === "standings" || page === "rosters") return renderStandings();
   if (page === "rankings") return renderRankings(arg ? decodeURIComponent(arg).toUpperCase() : null);
+  if (page === "best") return renderBest(arg);
   if (page === "player" && arg) return renderPlayer(decodeURIComponent(arg));
-  if (page === "rosters") return renderRosters();
   if (page === "roster" && arg) return renderRoster(decodeURIComponent(arg).toUpperCase());
   return renderWeek(state.meta.current_week ?? 1, quiet);
 }

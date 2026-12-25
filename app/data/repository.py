@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import polars as pl
 
+from .best import compute_best, week_scales
 from .cache import SeasonCache
 from .key_players import MvpScale, load_config, select_match_key_players
-from .models import (DivisionStandings, Game, GameDetail, MatchKeyPlayers, Meta, PlayerGame,
+from .models import (BestTeam, DivisionStandings, Game, GameDetail, MatchKeyPlayers, Meta, PlayerGame,
                      PlayerSeason, Rankings, RosterIndex, RosterTeam, StandingRow, Team, WeekInfo)
 from .normalize import as_int, as_str, to_game, to_player_line, to_team_stats, week_label
 from .rankings import compute_rankings, snaps_with_ids
@@ -228,9 +229,33 @@ class NflRepository:
             self._rankings = compute_rankings(
                 self.season, self.cache.get("player_stats"), self.cache.get("snap_counts"),
                 self.cache.get("players"), pfr if "game_id" in pfr.columns else None,
-                rosters=self.cache.get("rosters"), depth=self.cache.get("depth_charts"))
+                rosters=self.cache.get("rosters"))
             self._rankings_version = version
         return self._rankings
+
+    def best_team(self, week: int | None = None) -> BestTeam | None:
+        """Équipe type d'une semaine, ou de la saison (app/data/best.py),
+        gardée jusqu'au prochain changement du cache."""
+        if week is not None and not any(w.week == week for w in self.weeks()):
+            return None
+        version = (self.cache.meta() or {}).get("fetched_at")
+        if getattr(self, "_best_version", object()) != version:
+            self._best, self._best_scales, self._best_version = {}, {}, version
+        if week not in self._best:
+            pfr = self.cache.get("pfr_def")
+            pfr = pfr if "game_id" in pfr.columns else None
+            base = [self.cache.get(n) for n in ("player_stats", "snap_counts", "players")]
+            teams = self.cache.get("team_stats")
+
+            def scales(pressures: bool):
+                if pressures not in self._best_scales:
+                    self._best_scales[pressures] = week_scales(self.season, *base, pfr if pressures else None,
+                                                               teams, load_config())
+                return self._best_scales[pressures]
+
+            self._best[week] = compute_best(self.season, week, *base, pfr, teams, self.cache.get("rosters"),
+                                            rankings=self.rankings() if week is None else None, scales=scales)
+        return self._best[week]
 
     # --- Effectifs (app/data/rosters.py) -------------------------------------
     def _standings_by_team(self) -> dict[str, StandingRow]:

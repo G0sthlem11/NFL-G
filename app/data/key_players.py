@@ -107,8 +107,10 @@ DEFAULTS = {
             "kicker_fg": 3.0, "kicker_xp": 1.0, "kicker_fg_50_bonus": 1.0,
             "kicker_factor": 0.66, "qb_min_attempts": 10, "offense_min_touches": 1,
             "kicker_min_attempts": 1, "min_reference_games": 48},
+    "best": {"season_share": 0.5, "line_sack": 15.0, "line_hit": 5.0, "note_base": 60},
     "rankings": {
         "min_games": 4,
+        "top": 50,
         "position_sources": ["pff_position", "ngs_position", "position", "snaps", "stats"],
         "groups": {
             "QB": {"score": "qb", "codes": ["QB"]},

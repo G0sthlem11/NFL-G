@@ -57,19 +57,28 @@ kicker_min_attempts = 1      # FG + extra points
 # complète les distributions de référence (48 ≈ 3 semaines).
 min_reference_games = 48
 
+[best]
+# Page « Équipe type » (logique dans app/data/best.py).
+# season_share : part des matchs à avoir joués pour l'équipe type de la saison.
+season_share = 0.5
+# Ligne offensive, notée en bloc : yards à la course de l'équipe, moins ces
+# points par sack et par QB hit concédés.
+line_sack = 15
+line_hit = 5
+# Note maison sur 99 : 99 = le meilleur du poste, note_base = le score médian.
+note_base = 60
+
 [rankings]
-# Onglet « Classements » : le titulaire de chaque équipe à chaque poste,
-# classé de 1 à 32 (logique dans app/data/rankings.py).
-#
-# Titulaire : le mieux classé au depth chart du jour parmi l'effectif actuel
-# de l'équipe ; à rang égal, celui qui a le plus de snaps sur la saison
-# (load_snap_counts), ou le plus de matchs joués pour le kicker. Un joueur
-# échangé compte pour sa nouvelle équipe.
+# Onglet « Joueurs » : les meilleurs joueurs à chaque poste, toutes équipes
+# confondues (logique dans app/data/rankings.py). Un joueur échangé compte pour
+# son équipe actuelle.
 #
 # Critère : le score de la catégorie (section [mvp] pour QB et kicker,
 # [offense] et [defense] ci-dessus), en moyenne par match joué.
-# En dessous de min_games matchs joués, le joueur passe en fin de
-# classement (grisé).
+# top : nombre de joueurs affichés par poste.
+# En dessous de min_games matchs joués, un joueur n'apparaît que si le poste
+# n'a pas assez de joueurs (grisé, en fin de classement).
+top = 50
 min_games = 4
 
 # Sources de la position d'un joueur, par priorité. On retient la première

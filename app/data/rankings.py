@@ -1,4 +1,4 @@
-"""Classements par poste : le titulaire de chaque équipe, classé de 1 à 32.
+"""Classements par poste : les meilleurs joueurs de la saison, toutes équipes confondues.
 
 Réglages dans la section ``[rankings]`` de ``key_players.toml``.
 
@@ -10,30 +10,25 @@ Réglages dans la section ``[rankings]`` de ``key_players.toml``.
    parce qu'il sépare les pass rushers (« ED ») des linebackers (« LB ») :
    ``position`` met souvent LB ou OLB pour les deux.
 
-2. **Équipe d'un joueur** : son équipe actuelle, celle de la dernière photo
-   des rosters (onglet « Effectifs »). Un joueur échangé compte donc pour sa
-   nouvelle équipe, avec toute sa saison.
+2. **Joueurs classés** : tous ceux du poste qui ont une ligne de stats cette
+   saison, sans limite par équipe, blessés compris. La page affiche les
+   ``top`` premiers (50) de la stat choisie : toutes les lignes utiles sont
+   donc envoyées, pas seulement les 50 meilleurs scores.
 
-3. **Titulaire actuel** : dans chaque équipe et à chaque poste, parmi les
-   joueurs disponibles (pas les blessés en réserve), le mieux classé au depth
-   chart du jour. Un joueur de l'équipe d'entraînement ne compte que s'il y
-   figure : il arrive qu'il soit nommé titulaire avant d'être promu. Un
-   premier du depth chart sans aucune stat cette saison est gardé, en fin de
-   classement. À rang égal (deux
-   ou trois WR titulaires, par exemple), celui qui a le plus de snaps sur la
-   saison, offensifs ou défensifs selon le poste (le plus de matchs joués
-   pour le kicker), puis le nom et l'identifiant. Sans depth chart, les
-   snaps seuls. Sans roster, l'équipe où le joueur a le plus joué.
+3. **Équipe d'un joueur** : son équipe actuelle, celle de la dernière photo
+   des rosters. Un joueur échangé compte donc pour sa nouvelle équipe, avec
+   toute sa saison. Sans équipe aujourd'hui : la dernière pour laquelle il a
+   joué.
 
 4. **Score** : celui de la catégorie, match par match (``qb_mvp_score``,
    ``offense_score``, ``defense_score`` avec les pressions PFR quand le match
    est couvert, ``kicker_mvp_score``), additionné sur la saison, toutes
    équipes confondues. Classement sur la **moyenne par match joué**.
-   Matchs joués : ceux où le joueur a au moins un snap de son côté du ballon
-   (pour un match absent des snaps, sa présence dans player_stats compte).
-   Kicker : les matchs où il apparaît dans player_stats.
-   Sous ``min_games`` matchs joués, il passe en fin de classement.
-   Égalité : le total, puis le nom et l'identifiant.
+   Matchs joués : ceux où le joueur a au moins un snap de son côté du ballon,
+   ou une ligne de stats. Kicker : les matchs où il apparaît dans player_stats.
+   Un joueur sous ``min_games`` matchs joués n'est classé que si le poste n'a
+   pas ``top`` joueurs au-dessus (QB, kickers) : il passe alors en fin de
+   classement. Égalité : le total, puis le nom et l'identifiant.
 """
 from __future__ import annotations
 
@@ -45,7 +40,7 @@ from .key_players import (canonical_team, defense_score, kicker_mvp_score, load_
                           qb_mvp_score)
 from .models import PlayerLine, PositionRanking, RankingRow, Rankings
 from .normalize import as_str, to_player_line
-from .rosters import depth_assignments, section_of
+from .rosters import section_of
 
 log = logging.getLogger(__name__)
 
@@ -137,50 +132,30 @@ def _totals(rows: pl.DataFrame, player_id: str, last: dict, pressures: float | N
                                    "pressures": pressures})
 
 
-def _best_team(per_team: list[tuple[str, float, int]]) -> str:
-    """Équipe où le joueur a le plus joué ; égalité : la plus récente, puis l'ordre alphabétique."""
-    return min(per_team, key=lambda t: (-t[1], -t[2], t[0]))[0]
-
-
-def current_teams(rosters: pl.DataFrame | None, depth: pl.DataFrame | None) -> dict[str, tuple[str, int]]:
-    """Joueurs disponibles : {joueur: (équipe actuelle, rang au depth chart)}.
-    Rang 99 : absent du depth chart (effectif principal seulement). ``rosters`` et ``depth`` :
-    dernières photos de chaque équipe."""
+def current_teams(rosters: pl.DataFrame | None) -> dict[str, str]:
+    """Équipe actuelle de chaque joueur, d'après la dernière photo des rosters
+    (joueurs libérés ou retraités écartés). Un joueur présent dans deux équipes
+    compte pour celle dont il est dans l'effectif principal."""
     if rosters is None or rosters.is_empty():
         return {}
-    active: dict[str, set[str]] = {}
-    main: set[str] = set()
+    order = {"main": 0, "reserve": 1, "practice": 2, "other": 3}
+    best: dict[str, tuple[int, str]] = {}
     for pid, team, status in rosters.select("gsis_id", "team", "status").iter_rows():
         section = section_of((status or "").upper())
-        if pid and section in ("main", "practice"):
-            active.setdefault(team, set()).add(pid)
-            if section == "main":
-                main.add(pid)
-    charts: dict[str, list[dict]] = {}
-    if depth is not None and not depth.is_empty():
-        for r in depth.to_dicts():
-            charts.setdefault(r["team"], []).append(r)
-    out: dict[str, tuple[str, int]] = {}
-    for team in sorted(active):
-        ranks = depth_assignments(charts.get(team, []), active[team])
-        for pid in active[team]:
-            if pid not in ranks and pid not in main:
-                continue
-            cand = (team, ranks[pid]["rank"] if pid in ranks else 99)
-            if pid not in out or cand[1] < out[pid][1]:
-                out[pid] = cand
-    return out
+        if pid and section:
+            best[pid] = min(best.get(pid, (9, "")), (order[section], team))
+    return {pid: team for pid, (_, team) in best.items()}
 
 
 def compute_rankings(season: int, stats: pl.DataFrame, snaps: pl.DataFrame, players: pl.DataFrame,
                      pfr: pl.DataFrame | None, cfg: dict | None = None,
-                     rosters: pl.DataFrame | None = None, depth: pl.DataFrame | None = None) -> Rankings:
+                     rosters: pl.DataFrame | None = None) -> Rankings:
     cfg = cfg or load_config()
     rk = cfg["rankings"]
     groups = rk["groups"]
-    min_games = int(rk["min_games"])
+    min_games, top = int(rk["min_games"]), int(rk["top"])
     if stats.is_empty():
-        return Rankings(season=season, min_games=min_games)
+        return Rankings(season=season, min_games=min_games, top=top)
     stats = (stats.filter(pl.col("player_id").is_not_null())
              .with_columns(pl.col("team").map_elements(canonical_team, return_dtype=pl.Utf8))
              .sort("week"))
@@ -207,76 +182,49 @@ def compute_rankings(season: int, stats: pl.DataFrame, snaps: pl.DataFrame, play
         for pid, gid, v in pfr.filter(pl.col("player_id").is_not_null()).select("player_id", "game_id", "pressures").iter_rows():
             press[(pid, gid)] = press.get((pid, gid), 0.0) + (v or 0.0)
 
-    # Volume de jeu par joueur et par équipe : snaps de chaque côté, matchs pour le kicker.
-    volume: dict[str, dict[str, list[tuple[str, float, int]]]] = {"off": {}, "def": {}, None: {}}
+    # Snaps du joueur et matchs où il en a, de chaque côté du ballon.
+    volume: dict[str, dict[str, tuple[int, set[str]]]] = {}
     for side in ("off", "def"):
-        agg = (snaps.filter(pl.col(side) > 0).group_by("player_id", "team")
-               .agg(pl.col(side).sum().alias("n"), pl.col("week").max().alias("last")))
-        for pid, team, n, last in agg.iter_rows():
-            volume[side].setdefault(pid, []).append((team, float(n), int(last)))
-    for pid, team, n, last in (stats.group_by("player_id", "team")
-                               .agg(pl.len().alias("n"), pl.col("week").max().alias("last")).iter_rows()):
-        volume[None].setdefault(pid, []).append((team, float(n), int(last)))
+        agg = snaps.filter(pl.col(side) > 0).group_by("player_id").agg(pl.col(side).sum(), pl.col("game_id"))
+        volume[side] = {pid: (int(n), set(gids)) for pid, n, gids in agg.iter_rows()}
 
     last_rows = {r["player_id"]: r for r in stats.unique("player_id", keep="last").to_dicts()}
     names = {pid: (r.get("player_display_name") or pid) for pid, r in last_rows.items()}
 
-    # Titulaire de chaque équipe à chaque poste : les joueurs avec une ligne de
-    # stats, et les premiers du depth chart qui n'en ont pas encore.
-    current = current_teams(rosters, depth)
-    new = {pid for pid, (_, rank) in current.items() if rank == 1 and pid not in last_rows}
-    if new:
-        for r in rosters.filter(pl.col("gsis_id").is_in(sorted(new))).to_dicts():
-            pid = r["gsis_id"]
-            names[pid] = as_str(r.get("full_name")) or pid
-            last_rows[pid] = {"player_display_name": names[pid], "position": r.get("position"),
-                              "team": current[pid][0], "headshot_url": r.get("headshot_url")}
-    starters: dict[str, dict[str, tuple[str, float, int]]] = {g: {} for g in groups}
+    by_player = {k[0]: df for k, df in stats.partition_by("player_id", as_dict=True, maintain_order=True).items()}
+    current = current_teams(rosters)
+    members: dict[str, list[str]] = {g: [] for g in groups}
     for pid in sorted(last_rows):
         g = group_of(pid)
-        if g is None:
-            continue
-        per_team = volume[SNAP_SIDE[groups[g]["score"]]].get(pid, [])
-        if not per_team and current.get(pid, ("", 99))[1] != 1:
-            continue
-        if current and pid not in current:
-            continue  # blessé en réserve, équipe d'entraînement ou sans équipe
-        team, rank = current.get(pid) or (_best_team(per_team), 99)
-        total = sum(n for _, n, _ in per_team)
-        cur = starters[g].get(team)
-        if cur is None or (rank, -total, names[pid], pid) < (cur[2], -cur[1], names[cur[0]], cur[0]):
-            starters[g][team] = (pid, total, rank)
+        if g is not None:
+            members[g].append(pid)
 
     positions = []
     for g, spec in groups.items():
         kind = spec["score"]
         side = SNAP_SIDE[kind]
         rows: list[RankingRow] = []
-        for team, (pid, vol, _) in starters[g].items():
-            prow = stats.filter(pl.col("player_id") == pid)
+        for pid in members[g]:
+            prow = by_player[pid]
             total = 0.0
             for r in prow.to_dicts():
                 line = to_player_line(r).model_copy(update={"pressures": press.get((pid, r["game_id"]))})
                 total += _line_score(line, kind, cfg, r["game_id"] in covered)
-            if side is None:
-                games = prow.height
-            else:
-                played = set(snaps.filter((pl.col("player_id") == pid) & (pl.col(side) > 0))["game_id"].to_list())
-                played |= {gid for gid in prow["game_id"].to_list() if gid not in snap_games}
-                games = len(played)
+            vol, played = volume[side].get(pid, (0, set())) if side else (0, set())
+            games = len(played | set(prow["game_id"].to_list()))
             p_total = sum(v for (p, _), v in press.items() if p == pid) if kind == "defense" else None
             last = last_rows[pid]
             rows.append(RankingRow(
-                rank=0, player_id=pid, name=names[pid], team=team,
+                rank=0, player_id=pid, name=names[pid], team=current.get(pid) or last["team"],
                 position=as_str(last.get("position")), headshot_url=as_str(last.get("headshot_url")),
-                games=games, snaps=None if side is None else int(vol), eligible=games >= min_games,
-                score_total=round(total, 1), score_avg=round(total / max(games, 1), 1),
-                has_page=not prow.is_empty(),
+                games=games, snaps=None if side is None else vol, eligible=games >= min_games,
+                score_total=round(total, 1), score_avg=round(total / games, 1),
                 totals=_totals(prow, pid, last, p_total),
             ))
-        rows.sort(key=lambda r: (not r.eligible, -r.score_total / max(r.games, 1), -r.score_total, r.name, r.player_id))
-        if len(rows) != 32:
-            log.warning("Classement %s : %d équipes au lieu de 32", g, len(rows))
+        rows.sort(key=lambda r: (not r.eligible, -r.score_total / r.games, -r.score_total, r.name, r.player_id))
+        # Peu de matchs joués : seulement pour compléter un poste qui n'a pas
+        # assez de joueurs.
+        rows = rows[:max(top, sum(r.eligible for r in rows))]
         positions.append(PositionRanking(key=g, score=kind,
                                          rows=[r.model_copy(update={"rank": i + 1}) for i, r in enumerate(rows)]))
-    return Rankings(season=season, min_games=min_games, positions=positions)
+    return Rankings(season=season, min_games=min_games, top=top, positions=positions)

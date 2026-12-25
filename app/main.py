@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 
 from .data.cache import SeasonCache
-from .data.models import (DivisionStandings, Game, GameDetail, Meta, PlayerSeason, Rankings, RosterIndex,
+from .data.models import (BestTeam, DivisionStandings, Game, GameDetail, Meta, PlayerSeason, Rankings, RosterIndex,
                           RosterTeam, Team)
 from .data.repository import NflRepository
 
@@ -61,6 +61,19 @@ def standings() -> list[DivisionStandings]:
 @app.get("/api/rankings", response_model=Rankings)
 def rankings() -> Rankings:
     return repo.rankings()
+
+
+@app.get("/api/best/season", response_model=BestTeam)
+def best_season() -> BestTeam:
+    return repo.best_team()
+
+
+@app.get("/api/best/{week}", response_model=BestTeam)
+def best_week(week: int) -> BestTeam:
+    best = repo.best_team(week)
+    if best is None:
+        raise HTTPException(404, f"Semaine inconnue : {week}")
+    return best
 
 
 @app.get("/api/players/{player_id}", response_model=PlayerSeason)

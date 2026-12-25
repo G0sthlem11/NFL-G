@@ -162,3 +162,11 @@ def test_stats_pending_and_export_status(tmp_path, monkeypatch):
 
 def test_game_with_stats_is_not_pending(client):
     assert client.get("/api/weeks/1").json()[0]["stats_pending"] is False
+
+
+def test_best_team(client):
+    b = client.get("/api/best/1").json()
+    assert [(p["slot"], p["name"]) for p in b["offense"]] == [("QB", "Alpha Passeur")]
+    assert client.get("/api/best/2").json()["offense"] == []  # pas encore jouée
+    assert client.get("/api/best/season").json()["week"] is None
+    assert client.get("/api/best/40").status_code == 404

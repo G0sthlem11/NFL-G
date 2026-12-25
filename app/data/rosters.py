@@ -1,4 +1,4 @@
-"""Effectif de chaque équipe (onglet « Effectifs »).
+"""Effectif de chaque équipe (page Effectif).
 
 Sources (voir cache.py) :
 
