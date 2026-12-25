@@ -559,11 +559,27 @@ a.fut.is-pressed, a.is-pressed .fut { transform: scale(0.97); transition-duratio
 
 /* Équipe type : slider de cartes joueurs. */
 .cards { margin: 12px 0 20px; }
-.card-track { --card: min(264px, 74vw); --out: var(--gutter); display: flex; gap: 12px; margin: 0 calc(-1 * var(--out)); padding: 0 calc(50% + var(--out) - var(--card) / 2); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.card-track { --card: min(264px, 74vw); --out: var(--gutter); display: flex; gap: 12px; margin: -12px calc(-1 * var(--out)); padding: 12px calc(50% + var(--out) - var(--card) / 2); overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .card-track::-webkit-scrollbar { display: none; }
-.card-track > li { flex: 0 0 var(--card); overflow: clip; scroll-snap-align: center; scroll-snap-stop: always; }
+.card-track > li { flex: 0 0 var(--card); scroll-snap-align: center; scroll-snap-stop: always; }
 /* La carte n'occupe que 71,4 % de sa boîte : on l'agrandit pour remplir la vignette. */
 .card-track .fut { width: 140%; max-width: none; margin-left: -20%; }
+/* Carte qui se retourne : deux faces dos à dos. La transition repart de l'angle
+   affiché si on la touche pendant le mouvement. */
+.card-btn { display: block; width: 100%; font-weight: inherit; text-align: inherit; perspective: 1600px; transition: scale 0.3s var(--ease); }
+.card-btn.is-pressed { scale: 0.97; transition-duration: 0.08s; }
+.card-btn:focus-visible { outline-offset: -3px; border-radius: 44px; }
+.card-flip { display: grid; transform-style: preserve-3d; transition: transform 0.6s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.is-flipped .card-flip { transform: rotateY(180deg); }
+.card-face { grid-area: 1 / 1; min-width: 0; overflow: clip; backface-visibility: hidden; transform: rotateY(0deg); }
+.card-face.is-back { transform: rotateY(180deg); }
+.fut-bg.card-back { display: flex; flex-direction: column; justify-content: center; padding: 0 6.5cqw; box-shadow: inset 0 0 0 100cqw rgb(0 0 0 / 0.5); }
+.card-back-name { font-size: max(17px, 5.9cqw); line-height: 1.2; font-weight: 700; }
+.card-back-sub { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: max(13px, 4cqw); line-height: 1.3; }
+.card-back .fut-logo { flex: none; width: 28px; height: 28px; }
+.card-back .stat-cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4.4cqw 12px; margin-top: 5.5cqw; }
+.card-back .stat-cells dt { font-size: max(13px, 3.8cqw); color: inherit; opacity: 0.85; }
+.card-back .stat-cells dd { font-size: 6.5cqw; line-height: 1.15; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .card-nav { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 12px; }
 .card-nav .round-btn:disabled { opacity: 0.35; }
 .card-count { min-width: 56px; text-align: center; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
@@ -602,7 +618,11 @@ a.fut.is-pressed, a.is-pressed .fut { transform: scale(0.97); transition-duratio
 /* --- Réglages d'accessibilité ------------------------------------------------ */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; }
-  .is-pressed { transform: none !important; }
+  .is-pressed { transform: none !important; scale: none !important; }
+  /* La carte ne tourne pas : un fondu entre ses deux faces. */
+  .card-btn .card-flip, .card-btn .card-face { transform: none; }
+  .card-btn .card-face { transition: opacity 0.2s !important; }
+  .card-btn:not(.is-flipped) .is-back, .card-btn.is-flipped .card-face:not(.is-back) { opacity: 0; }
 }
 @media (prefers-reduced-transparency: reduce) {
   :root { --glass: var(--bg); }
