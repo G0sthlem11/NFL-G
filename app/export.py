@@ -14,6 +14,7 @@ la réponse de l'endpoint correspondant : aucune logique n'est dupliquée.
     /api/teams               ->  data/teams.json
     /api/standings           ->  data/standings.json
     /api/rankings            ->  data/rankings.json
+    /api/madden              ->  data/madden.json
     /api/best/season         ->  data/best/season.json
     /api/best/{n}            ->  data/best/{n}.json (semaines commencées)
     /api/weeks/{n}           ->  data/weeks/{n}.json
@@ -160,6 +161,7 @@ def _export_with(client: TestClient, repo: NflRepository, out: Path, previous_re
         for abbr in team_abbrs:
             _write(data / "rosters" / f"{abbr}.json", get(f"/api/rosters/{abbr}"))
 
+        _write(data / "madden.json", get("/api/madden"))
         _write(data / "best" / "season.json", get("/api/best/season"))
         for w in meta["weeks"]:
             if w["finals"]:

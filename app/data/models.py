@@ -302,7 +302,6 @@ class BestPlayer(MatchPlayer):
 
     slot: str  # poste occupé : « QB », « EDGE »…
     score: float | None = None  # score du match, ou moyenne par match
-    note: int | None = None  # note maison sur 99 (app/data/best.py)
     games: int = 1
 
 
@@ -315,7 +314,6 @@ class BestLine(BaseModel):
     sacks: float  # concédés
     qb_hits: float  # concédés
     score: float
-    note: int | None = None
 
 
 class BestTeam(BaseModel):
@@ -400,3 +398,11 @@ class RosterIndex(BaseModel):
     roster_week: int | None = None
     depth_chart_at: datetime | None = None
     teams: list[RosterTeamSummary] = []
+
+
+class MaddenRatings(BaseModel):
+    """Notes générales Madden, saisies par import d'un classeur."""
+    season: int | None = None
+    game: str | None = None  # « Madden NFL 27 »
+    update: str | None = None  # « Week 6 » : dernière mise à jour importée
+    ratings: dict[str, int] = {}  # player_id -> note

@@ -949,7 +949,7 @@ function keyPlayers(k) {
     </section>`;
 }
 
-function mvpCard(k, ratings) {
+function mvpCard(k) {
   if (!k?.mvp) return "";
   const { player: p, category } = k.mvp;
   const stats = { qb: qbStats, offense: offenseStats, kicker: kickerStats, defense: (x) => defenseStats(x, k.pressures_available) }[category](p);
@@ -958,7 +958,7 @@ function mvpCard(k, ratings) {
       <h2 class="group-label">MVP du match</h2>
       <div class="group mvp pl">
         <div class="mvp-id">
-          ${futCard(p, { rating: ratings.get(p.player_id) ?? null })}
+          ${futCard(p, { rating: rating(p) })}
           <div>
             <p class="mvp-name">${playerLink(p)}</p>
             <p class="pl-meta">${teamBadge(p.team, { size: 20 })}<span>${posOf(p, "")}</span></p>
@@ -1024,7 +1024,7 @@ async function renderGame(gameId) {
     if (seq === state.routeSeq) setMessage(err.status === 404 ? "Match introuvable." : `Erreur : ${err.message}`, true);
     return;
   }
-  const ratings = d.key_players?.mvp ? await loadRatings() : null;
+  if (d.key_players?.mvp) await loadRatings();
   if (seq !== state.routeSeq) return;
   const g = d.game;
   document.title = `${g.away_team} – ${g.home_team}, ${g.week_label} — NFL Gameday`;
@@ -1035,7 +1035,7 @@ async function renderGame(gameId) {
   const pending = `<p class="group group-empty">Stats en attente de publication. nflverse les publie en général quelques heures après le match ; elles apparaîtront à la prochaine mise à jour.</p>`;
   const body = g.status !== "final" ? ""
     : g.stats_pending ? `${quarterTable(g)}${pending}`
-    : `<div class="game-cols"><div>${quarterTable(g)}${mvpCard(d.key_players, ratings)}</div>${teamStatsTable(g, d.away_stats, d.home_stats)}</div>
+    : `<div class="game-cols"><div>${quarterTable(g)}${mvpCard(d.key_players)}</div>${teamStatsTable(g, d.away_stats, d.home_stats)}</div>
        ${keyPlayers(d.key_players)}`;
   paint(`<article class="match">${scoreboard(g)}${body}</article>`);
 }
@@ -1247,11 +1247,11 @@ async function renderPlayer(playerId) {
     if (seq === state.routeSeq) setMessage(err.status === 404 ? "Joueur introuvable." : `Erreur : ${err.message}`, true);
     return;
   }
-  const ratings = await loadRatings();
+  await loadRatings();
   if (seq !== state.routeSeq) return;
   document.title = `${p.name} — NFL Gameday`;
   setBar({ title: p.name, back: { href: "#/rankings", label: "Joueurs" } });
-  paint(playerPage(p, ratings));
+  paint(playerPage(p));
 }
 
 // Blocs de stats d'un joueur : les stats clés de son poste (QB, offensif,
@@ -1273,7 +1273,7 @@ function playerBlocks(p) {
   return { totals: blocks, log: blocks.slice(0, 2) };
 }
 
-function playerPage(p, ratings) {
+function playerPage(p) {
   const { totals, log } = playerBlocks(p);
   const multi = log.length > 1;
   const start = (bi, i) => (bi > 0 && i === 0 ? ' class="is-start"' : "");
@@ -1290,7 +1290,7 @@ function playerPage(p, ratings) {
   }).join("");
   return `
     <header class="player-head has-card">
-      ${futCard({ ...p, team: p.teams[p.teams.length - 1] }, { rating: ratings.get(p.player_id) ?? null })}
+      ${futCard({ ...p, team: p.teams[p.teams.length - 1] }, { rating: rating(p) })}
       <div>
         <h1 class="page-title player-name">${esc(p.name)}</h1>
         <p class="player-meta">${p.position ? `<span>${esc(p.position)}</span>` : ""}${teams}<span>${p.games_played} match${p.games_played > 1 ? "s" : ""}</span></p>
@@ -1393,7 +1393,7 @@ function rkSimple(pos) {
   const m = rkMetric(pos);
   const rows = rkRanked(pos, m.c ? { key: m.key, desc: true } : RK_BY_SCORE);
   const top = rows.slice(0, 3).every((r) => r.eligible) && rows.length > 3 ? rows.slice(0, 3) : [];
-  const card = (r, href) => futCard(r, { rating: r.eligible ? futRating(pos.rows, r.player_id) : null, position: pos.key, href });
+  const card = (r, href) => futCard(r, { rating: rating(r), position: pos.key, href });
   return `
     ${top.length ? `<ol class="podium">${top.map((r, i) => `
       <li class="p${i + 1}"><a href="${rkHref(r)}">
@@ -1485,7 +1485,7 @@ async function renderRankings(key) {
   const seq = state.routeSeq;
   let data;
   try {
-    data = await loadRankings();
+    [data] = await Promise.all([loadRankings(), loadRatings()]);
   } catch (err) {
     if (seq === state.routeSeq) setMessage(`Impossible de charger les classements : ${err.message}`, true);
     return;
@@ -1616,13 +1616,13 @@ function rosterName(p) {
 }
 
 // Mobile : le nom et le poste, puis l'état civil, puis l'université et la draft.
-function rosterItem(p, ratings) {
+function rosterItem(p) {
   const a = age(p.birth_date);
   const list = (...x) => x.filter(Boolean).join(" · ");
   const first = list(p.jersey !== null && p.jersey !== undefined ? `N° ${p.jersey}` : null, a !== null ? `${a} ans` : null);
   return `
     <li class="fut-cell">
-      ${futCard({ ...p, team: state.rt.team }, { rating: ratings.get(p.player_id) ?? null, href: p.has_page ? rkHref(p) : null })}
+      ${futCard({ ...p, team: state.rt.team }, { rating: rating(p), href: p.has_page ? rkHref(p) : null })}
       <div class="fut-sub rt-sub">
         ${p.status_label ? `<span class="tag">${esc(p.status_label)}</span>` : ""}
         <span>${first}${p.starter ? `<span class="dot" title="Titulaire au depth chart"></span>` : ""}</span>
@@ -1653,7 +1653,7 @@ function rosterGroup(g) {
   return `
     <section>
       <h2 class="group-label">${esc(g.label)} <span class="count">${g.players.length}</span></h2>
-      <ul class="fut-grid only-m">${g.players.map((p) => rosterItem(p, state.rk.data?.ratings || new Map())).join("")}</ul>
+      <ul class="fut-grid only-m">${g.players.map(rosterItem).join("")}</ul>
       <div class="group table-scroll only-d">
         <table class="data roster">
           <colgroup><col><col style="width:64px"><col style="width:76px"><col style="width:64px"><col style="width:88px"><col style="width:88px"><col style="width:220px"><col style="width:172px"></colgroup>
@@ -1735,32 +1735,17 @@ function futPortraitUrl(url) {
   return m ? `${m[1]}/f_auto,q_auto:best,w_800/${m[2]}` : url;
 }
 
-// Note de 70 à 99 d'après le rang au score moyen dans le poste.
-// Joueur absent du classement ou sous le minimum de matchs : pas de note.
-function futRating(rows, playerId) {
-  const ranked = rows.filter((r) => r.eligible).sort((a, b) => b.score_avg - a.score_avg);
-  const i = ranked.findIndex((r) => r.player_id === playerId);
-  if (i < 0) return null;
-  return ranked.length < 2 ? 99 : Math.round(99 - (i / (ranked.length - 1)) * 29);
-}
-
-// Notes de tous les joueurs classés : { player_id: note }. Les pages Match,
-// Joueur et Effectif s'affichent sans note si les classements ne chargent pas.
+// Notes Madden (app/data/madden.json) : { player_id: note }. Un joueur absent
+// n'a pas de note, et les pages s'affichent sans si elles ne chargent pas.
+state.madden = new Map();
 async function loadRatings() {
   try {
-    const d = await loadRankings();
-    if (d.ratings) return d.ratings;
-    const out = new Map();
-    d.positions.forEach((pos) => {
-      const ranked = pos.rows.filter((r) => r.eligible).sort((a, b) => b.score_avg - a.score_avg);
-      ranked.forEach((r) => out.set(r.player_id, futRating(ranked, r.player_id)));
-    });
-    d.ratings = out;
-    return out;
-  } catch {
-    return new Map();
-  }
+    const d = await load("/api/madden");
+    state.madden = new Map(Object.entries(d.ratings));
+    document.getElementById("ratings").textContent = d.update ? `Notes des cartes : ${d.game}, ${d.update.replace("Week", "semaine").replace("Launch", "sortie du jeu")}. ` : "";
+  } catch { /* cartes sans note */ }
 }
+const rating = (p) => state.madden.get(p.player_id) ?? null;
 
 // Couleur du fond : une principale presque noire ou grise ne « pète » pas,
 // on prend alors la secondaire.
@@ -1772,23 +1757,25 @@ function futColor(team) {
   return [team?.color, team?.color2].find(lively) || team?.color || "#3a3a3c";
 }
 
-function futCard(p, { rating = null, position = p.position, href = null } = {}) {
+// ``unit`` : carte d'équipe (« Ligne offensive »), avec le logo à la place du
+// portrait et le nom de l'unité à la place du drapeau.
+function futCard(p, { rating = null, position = p.position, href = null, unit = null } = {}) {
   const t = state.teams.get(p.team);
   const space = p.name.indexOf(" ");
   const last = space < 0 ? p.name : p.name.slice(space + 1);
   const flag = FUT_FLAGS[p.player_id] || "us";
   const tag = href ? "a" : "div";
   return `
-    <${tag} class="fut"${href ? ` href="${esc(href)}"` : ' role="img"'} style="--team-card:${esc(futColor(t))}" aria-label="${esc([p.name, position, rating, t?.name].filter(Boolean).join(", "))}">
+    <${tag} class="fut"${href ? ` href="${esc(href)}"` : ' role="img"'} style="--team-card:${esc(futColor(t))}" aria-label="${esc([unit || p.name, unit ? null : position, rating, t?.name].filter(Boolean).join(", "))}">
       <div class="fut-in">
-        <div class="fut-bg">${p.headshot_url
+        <div class="fut-bg">${unit ? `<img class="fut-crest" src="${esc(t?.logo || "")}" alt="">` : p.headshot_url
           ? `<img class="fut-face" src="${esc(futPortraitUrl(p.headshot_url))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="headshotFallback(this)">`
           : silhouette("fut-face")}</div>
         <div class="fut-top"><span class="fut-ovr">${rating ?? ""}</span><span class="fut-pos">${esc(position || "")}</span></div>
         <div class="fut-name">${esc(last)}</div>
-        <div class="fut-badges">
+        <div class="fut-badges">${unit ? `<span class="fut-unit">${esc(unit)}</span>` : `
           <img class="fut-flag" src="flags/${esc(flag)}.svg" alt="">
-          ${t?.logo ? `<img class="fut-logo" src="${esc(t.logo)}" alt="">` : ""}
+          ${t?.logo ? `<img class="fut-logo" src="${esc(t.logo)}" alt="">` : ""}`}
         </div>
       </div>
     </${tag}>`;
@@ -1804,45 +1791,12 @@ function bestDefaultWeek() {
   return (weeks.filter((w) => w.finals === w.games).pop() || weeks.pop())?.week ?? null;
 }
 
-// Portrait en buste, détouré par la NFL (fond transparent), pour les cartes.
-function cardPhoto(p) {
-  const m = HEADSHOT_RE.exec(p.headshot_url || "");
-  if (!m) return silhouette("card-photo");
-  return `<img class="card-photo" src="${esc(`${m[1]}/c_fill,g_face,w_640,h_576,f_auto,q_auto:good/${m[2]}`)}" width="250" height="225" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="headshotFallback(this)">`;
-}
+const playerCard = (p) => futCard(p, { rating: rating(p), position: p.slot, href: rkHref(p) });
 
-// Logo sur une pastille claire, dans les deux thèmes : lisible quelle que soit
-// sa couleur (Rams, Jets…).
-function cardLogo(abbr, px) {
-  const t = state.teams.get(abbr);
-  return `<span class="card-logo">${logoImg((px <= 48 && t?.logo_sm) || t?.logo, null, px, { lazy: false })}</span>`;
-}
-
-// Une carte, de haut en bas : note et poste à gauche, équipe à droite, puis la
-// photo et le nom. Rien ne passe devant la photo.
-function bestCard({ href, label, note, slot, corner, photo, name }) {
-  return `<li><a class="card" href="${href}" aria-label="${esc(label)}"><span class="card-in">
-    <span class="card-top">
-      <span class="card-id">${note == null ? "" : `<b class="card-note">${note}</b>`}<span class="card-slot">${esc(slot)}</span></span>
-      ${corner}
-    </span>
-    ${photo}
-    <span class="card-name">${esc(name)}</span>
-  </span></a></li>`;
-}
-
-const noteLabel = (n) => (n == null ? "" : `, note ${n} sur 99`);
-
-const playerCard = (p) => bestCard({
-  href: rkHref(p), label: `${p.name}, ${p.slot}, ${teamName(p.team)}${noteLabel(p.note)}`,
-  note: p.note, slot: p.slot, corner: cardLogo(p.team, 36), photo: cardPhoto(p), name: p.name,
-});
-
-// La ligne offensive : une carte d'équipe, notée en bloc.
-const lineCard = (l) => bestCard({
-  href: rosterHref(l.team), label: `Ligne offensive, ${teamName(l.team)}${noteLabel(l.note)}`,
-  note: l.note, slot: "Ligne offensive", corner: "",
-  photo: `<span class="card-photo card-team">${cardLogo(l.team, 112)}</span>`, name: teamNick(l.team),
+// La ligne offensive : une carte d'équipe. Madden ne note pas une ligne : la
+// carte n'a pas de note.
+const lineCard = (l) => futCard({ name: teamNick(l.team), team: l.team }, {
+  position: "OL", href: rosterHref(l.team), unit: "Ligne offensive",
 });
 
 // Slider : défilement natif, une carte à la fois, les voisines dépassent.
@@ -1850,7 +1804,7 @@ function bestCards(d, unit) {
   const cards = d[unit].map(playerCard);
   if (unit === "offense" && d.line) cards.push(lineCard(d.line));
   return `<div class="cards" data-unit="${unit}">
-    <ul class="card-track">${cards.join("")}</ul>
+    <ul class="card-track">${cards.map((c) => `<li>${c}</li>`).join("")}</ul>
     <div class="card-nav">
       <button type="button" class="round-btn" data-card-step="-1" aria-label="Carte précédente">${CHEVRON.left}</button>
       <span class="card-count" aria-live="polite">1 / ${cards.length}</span>
@@ -1900,7 +1854,7 @@ function bestList(d, unit) {
       ${headshot(p)}
       <div class="pl-main">
         <p class="pl-name">${playerLink(p)}</p>
-        <p class="pl-meta">${teamBadge(p.team, { size: 18 })}<span>${esc(p.slot)}${p.note == null ? "" : ` · note ${p.note}`} · score ${num(p.score)}</span></p>
+        <p class="pl-meta">${teamBadge(p.team, { size: 18 })}<span>${esc(p.slot)} · score ${num(p.score)}</span></p>
         ${stats(p)}
       </div>
     </li>`).join("")}${unit === "offense" && d.line ? `
@@ -1908,7 +1862,7 @@ function bestList(d, unit) {
       ${logoPicture(d.line.team, 44)}
       <div class="pl-main">
         <p class="pl-name"><a class="player-link" href="${rosterHref(d.line.team)}">${esc(teamNick(d.line.team))}</a></p>
-        <p class="pl-meta">Ligne offensive${d.line.note == null ? "" : ` · note ${d.line.note}`}${d.week ? "" : ", moyennes par match"}</p>
+        <p class="pl-meta">Ligne offensive${d.week ? "" : ", moyennes par match"}</p>
         ${statCells([["Yds course", num(d.line.rushing_yards)], ["Sacks subis", num(d.line.sacks)], ["QB hits subis", num(d.line.qb_hits)]])}
       </div>
     </li>` : ""}</ul>`;
@@ -1949,7 +1903,7 @@ async function renderBest(arg) {
   const seq = state.routeSeq;
   let d;
   try {
-    d = await load(`/api/best/${season ? "season" : week}`);
+    [d] = await Promise.all([load(`/api/best/${season ? "season" : week}`), loadRatings()]);
   } catch (err) {
     if (seq === state.routeSeq) shell(played, `<p class="state-msg is-error">Impossible de charger l'équipe type : ${esc(err.message)}</p>`);
     return;
@@ -1964,7 +1918,7 @@ async function renderBest(arg) {
       <div class="best-side">${segmented([{ key: "offense", html: "Attaque" }, { key: "defense", html: "Défense" }], state.bestUnit, "Unité")}</div>
       <div class="best-units">${bestUnits(d)}</div>
     </div>
-    <p class="note">Les meilleurs de chaque poste, avec le même score que la page Joueurs. La note sur 99 est calculée par l'app, ce n'est pas la note Madden : 99 est ${season ? "la meilleure moyenne de la saison à ce poste, 60 la moyenne médiane" : "le meilleur match de la saison à ce poste, 60 un match moyen"}. La ligne offensive est notée en bloc : yards à la course, moins les sacks et les QB hits concédés.${season ? " Les stats affichées sont les totaux de la saison." : ""}${d.pressures ? "" : " Les pressions ne sont pas encore publiées pour tous les matchs : elles ne comptent pas."}</p>`);
+    <p class="note">Les meilleurs de chaque poste, avec le même score que la page Joueurs. La ligne offensive est notée en bloc : yards à la course, moins les sacks et les QB hits concédés.${season ? " Les stats affichées sont les totaux de la saison." : ""}${d.pressures ? "" : " Les pressions ne sont pas encore publiées pour tous les matchs : elles ne comptent pas."}</p>`);
   restoreCards();
 }
 

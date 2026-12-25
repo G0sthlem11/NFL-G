@@ -64,7 +64,7 @@ La documentation interactive de l'API se trouve à l'adresse <http://127.0.0.1:8
 | Équipes | `#/standings` | Classement par division : bilan et différence de points, rien d'autre. Chaque équipe mène à son effectif. Sur bureau, les quatre divisions d'une conférence sont côte à côte ; sur mobile, un sélecteur AFC / NFC. L'ancienne adresse `#/rosters` ouvre la même page. |
 | Effectif | `#/roster/HOU` | L'effectif d'une équipe, avec un sélecteur Attaque / Défense / Spéciales / Réserve (blessés et équipe d'entraînement), puis par poste, dans l'ordre du depth chart, titulaires marqués d'un point orange. Numéro, poste, âge, taille, poids, université, draft. Une carte par joueur sur mobile, avec ses infos dessous, un tableau aux colonnes alignées sur bureau. Depuis la page Match, les logos de l'en-tête y mènent aussi. |
 | Joueurs | `#/rankings/WR` | Le top 50 de chaque poste (QB, RB, WR, TE, EDGE, DT, LB, CB, S, K), toutes équipes confondues : un podium (couronne en or pour le premier, « 2e » en argent, « 3e » en bronze, carte cerclée de la même couleur), puis une grille de cartes joueurs, avec le rang et une seule valeur sous chacune. Le titre (« Score » par défaut) ouvre le choix de la stat à classer, en moyenne par match ou en total de la saison. Le bouton « Détails » affiche le tableau de toutes les stats, triable par les en-têtes. |
-| Équipe type | `#/best/15`, `#/best/season` | Les meilleurs de chaque poste en attaque et en défense, sur des cartes noir et or qu'on fait défiler une par une (note maison sur 99, poste, équipe, photo et nom), puis la liste avec leurs stats complètes. La ligne offensive tient sur une seule carte d'équipe. Un sélecteur Semaine / Saison ; le titre ouvre le choix de la semaine. `#/best` ouvre la dernière semaine dont tous les matchs sont joués. Un sélecteur Attaque / Défense sur mobile, les deux côte à côte sur bureau. |
+| Équipe type | `#/best/15`, `#/best/season` | Les meilleurs de chaque poste en attaque et en défense, sur des cartes joueurs qu'on fait défiler une par une, puis la liste avec leurs stats complètes. La ligne offensive tient sur une seule carte d'équipe. Un sélecteur Semaine / Saison ; le titre ouvre le choix de la semaine. `#/best` ouvre la dernière semaine dont tous les matchs sont joués. Un sélecteur Attaque / Défense sur mobile, les deux côte à côte sur bureau. |
 | Joueur | `#/player/00-0036264` | Totaux de la saison et ligne match par match (victoires en vert, défaites en rouge), limités aux stats clés du poste (QB, offensif, défensif ; fiche complète pour les autres postes). |
 
 ## Actualisation des données
@@ -102,6 +102,7 @@ L'export interroge l'app FastAPI elle-même, en mémoire et sans réseau. Chaque
 | `/api/rankings` | `data/rankings.json` |
 | `/api/rosters` | `data/rosters.json` |
 | `/api/rosters/{abbr}` | `data/rosters/{abbr}.json` (les 32 équipes) |
+| `/api/madden` | `data/madden.json` |
 | `/api/best/season` | `data/best/season.json` |
 | `/api/best/{n}` | `data/best/{n}.json` (semaines commencées) |
 | `/api/weeks/{n}` | `data/weeks/{n}.json` (playoffs inclus dès qu'ils sont au calendrier) |
@@ -112,7 +113,7 @@ Le front (`app/static/`) est copié à la racine de `dist/`, en mode statique.
 
 Repères pour la saison 2026 à la Week 16 :
 - environ 2 800 fichiers, pour 30,7 Mo (un match joué pèse environ 6 Ko une fois compressé) ;
-- environ 35 s de génération quand le cache est déjà là, plus le téléchargement avec `--refresh`.
+- environ 20 s de génération quand le cache est déjà là, plus le téléchargement avec `--refresh`.
 
 Pour tester le site statique en local, **sans FastAPI** :
 
@@ -132,7 +133,8 @@ py -m pytest
 |---|---|
 | `tests/test_key_players.py` | Joueurs d'un match par équipe : quarterbacks, scores et départages, joueurs sans stat tirés des snaps, équipes spéciales, pressions absentes, kickers, joueur échangé, abréviations d'équipe, fichier de pondérations. |
 | `tests/test_rankings.py` | Classements par poste : sources de position, plusieurs joueurs par équipe, équipe actuelle d'un joueur échangé, moyenne par match et minimum de matchs, kicker. |
-| `tests/test_best.py` | Équipe type : meilleurs de chaque poste sur une semaine et sur la saison, minimum de matchs, pressions, ligne offensive en bloc, note maison. |
+| `tests/test_best.py` | Équipe type : meilleurs de chaque poste sur une semaine et sur la saison, minimum de matchs, pressions, ligne offensive en bloc. |
+| `tests/test_madden.py` | Import des notes Madden : dates, noms, rapprochement avec nflverse, cas ambigus, note la plus récente. |
 | `tests/test_team_assets.py` | Couleurs d'équipe (contraste), chemins des logos, et version 48 px de chaque logo. |
 | `tests/test_standings.py` | Calcul du classement. |
 | `tests/test_rosters.py` | Effectifs : dernière photo par équipe, blessés retirés du depth chart, ordre des postes et des joueurs, tri par numéro sans depth chart, statuts écartés ou en réserve. Logos des universités : correspondance des noms, homonymes, fichiers présents, choix de la variante sombre. |
@@ -360,11 +362,25 @@ Réglages : section `[best]` de [`app/data/key_players.toml`](app/data/key_playe
   - **Semaine** : le score du match, avec l'équipe du jour. Les pressions PFR ne comptent que si tous les matchs joués de la semaine sont couverts.
   - **Saison** : la moyenne par match, avec l'équipe actuelle, à partir de la moitié des matchs joués (`season_share`).
 - **Ligne offensive** : aucune stat gratuite ne note un joueur de ligne. La meilleure ligne est donc retenue en bloc : yards à la course de l'équipe, moins 15 par sack et 5 par QB hit concédés (moyenne par match sur la saison). Elle est résumée à une équipe, sans détailler ses joueurs.
-- **Note maison** : sur 99, calculée par l'app, sans rapport avec les notes Madden (EA interdit de les récupérer automatiquement). Elle compare le score du joueur à celui des autres joueurs du même poste.
-  - **Semaine** : 99 est le meilleur match de la saison à ce poste, 60 (`note_base`) le match médian d'un joueur du top 50. Une note passée peut donc baisser un peu si un meilleur match est joué plus tard.
-  - **Saison** : 99 est la meilleure moyenne du poste, 60 la moyenne médiane.
-  - Une ligne offensive est comparée aux autres lignes, de la même façon.
-- **Cartes** : un slider par unité. Toucher une carte voisine l'amène au centre, toucher la carte centrale ouvre la fiche du joueur. Rien ne passe devant la photo, et le logo est sur une pastille blanche. Les portraits sont ceux de la NFL, détourés. Pas de photos en action : les photos libres (Wikimedia Commons) sont souvent anciennes ou hors match, et les photos de presse sont payantes.
+- **Cartes** : un slider par unité. Toucher une carte voisine l'amène au centre, toucher la carte centrale ouvre la fiche du joueur. Les cartes sont les mêmes que sur la page Joueurs (`futCard`) ; la ligne offensive a une carte d'équipe, avec le logo à la place du portrait et sans note, car Madden ne note pas une ligne. Les portraits sont ceux de la NFL, détourés. Pas de photos en action : les photos libres (Wikimedia Commons) sont souvent anciennes ou hors match, et les photos de presse sont payantes.
+
+## Notes Madden
+
+Les notes des cartes viennent d'un classeur Excel fourni à la main (un onglet par mise à jour, de « Launch Ratings » à « Week 6 Ratings » pour le fichier actuel). L'app ne les met pas à jour seule : EA interdit de les récupérer automatiquement. Le pied de page indique la mise à jour importée.
+
+Pour passer à un classeur plus récent :
+
+```powershell
+py -m scripts.import_madden "C:\chemin\Madden 27 Ratings.xlsx" --dry-run   # montre le résultat sans rien écrire
+py -m scripts.import_madden "C:\chemin\Madden 27 Ratings.xlsx"             # écrit app/data/madden.json
+```
+
+Il suffit ensuite de commiter `app/data/madden.json` (39 Ko). Le classeur n'est pas dans le dépôt.
+
+- **Note retenue** : celle de l'onglet le plus récent où le joueur figure. La même note sert partout, y compris pour l'équipe type d'une semaine passée.
+- **Rapprochement** : le classeur n'a que les identifiants d'EA. Un joueur est retrouvé par son nom, sa date de naissance et son équipe (règles en tête de `scripts/import_madden.py`). Un cas ambigu est laissé de côté.
+- **Sans note** : un joueur introuvable n'a pas de note. Rien n'est estimé. Avec le classeur de la semaine 6, 2 283 joueurs des effectifs sur 2 624 ont une note.
+- **Autre saison** : les notes d'une saison ne s'affichent pas la saison suivante.
 
 ## Comment sont faits les effectifs
 
@@ -417,6 +433,7 @@ app/
     best.py          équipe type de la semaine et de la saison
     rosters.py       effectifs : dernières photos du roster et du depth chart, tri et regroupement
     college_logos.toml  correspondances manuelles université nflverse -> équipe ESPN
+    madden.json      notes Madden : identifiant nflverse -> note (généré par scripts.import_madden)
     college_logos.json  université -> fichiers de logo (généré par scripts.fetch_college_logos)
     standings.py     classement
     team_assets.py   couleurs d'équipe (contraste) et chemins des logos (128 et 48 px)
@@ -447,6 +464,7 @@ Le front ne voit jamais les DataFrames bruts : il ne reçoit que les modèles Py
 | `GET /api/games/{game_id}` | Un match, avec stats d'équipe, MVP et joueurs. |
 | `GET /api/standings` | Le classement. |
 | `GET /api/rankings` | Les classements par poste. |
+| `GET /api/madden` | Les notes Madden, par joueur. |
 | `GET /api/best/{n}`, `GET /api/best/season` | L'équipe type d'une semaine ou de la saison. |
 | `GET /api/players/{player_id}` | La saison d'un joueur. |
 | `GET /api/rosters` | Les 32 équipes, avec bilan et taille de l'effectif. |
@@ -461,8 +479,8 @@ Principes du skill apple-design, en HTML, CSS et JavaScript sans framework. Les 
 - **Historique** : ouvrir un détail ajoute une étape ; changer de semaine, de vue ou de poste la remplace. Le bouton retour d'Android ferme d'abord une feuille ouverte, puis revient à la page précédente, à la même position de défilement. Un rechargement garde l'historique de la session.
 - **Composants** (dans `app.js`) : `segmented` (sélecteur à curseur), `openSheet` (feuille qui monte du bas, panneau centré sur bureau), `teamBadge` et `logoImg` (logos), `headshot` (portraits), `statCells` (suite de stats). Les listes sont des groupes `.group`, les tableaux des `.data`.
 - **Carte joueur « Ultimate Team »** (`futCard` dans `app.js`, `.fut` dans `styles.css`) : note et poste en haut à gauche, portrait coupé aux bords de la carte, nom de famille, drapeau et logo. C'est une exception voulue aux règles de design (dégradé et couleur d'équipe en fond), qui ne vaut que pour cette carte. nflverse ne fournit pas la nationalité : le drapeau américain s'affiche par défaut, et les exceptions se saisissent à la main dans `FUT_FLAGS`, avec un SVG dans `app/static/flags/`.
-  - **Où** : MVP d'un match, page Joueurs, en-tête d'un joueur, effectifs sur mobile. Les listes de joueurs d'un match et les tableaux gardent les petits portraits.
-  - **Note** : de 70 à 99, selon le rang au score moyen parmi tous les joueurs classés du poste (`futRating`, données de `/api/rankings`). Elle n'est pas officielle. Un joueur non classé, ou sous le minimum de matchs, n'a pas de note. Elle n'a rien à voir avec la note de l'équipe type, calculée dans `best.py`.
+  - **Où** : MVP d'un match, page Joueurs, équipe type, en-tête d'un joueur, effectifs sur mobile. Les listes de joueurs d'un match et les tableaux gardent les petits portraits.
+  - **Note** : la note générale Madden du joueur (voir « Notes Madden »). Un joueur introuvable dans le classeur n'a pas de note.
 - **Mouvements** (dans `anim.js`, avec Motion) : ressorts qui partent de la position affichée, gardent la vitesse du doigt et peuvent être interrompus.
 - **Thèmes** : clair et sombre selon le réglage du système. Les réglages `prefers-reduced-motion`, `prefers-reduced-transparency` et `prefers-contrast` sont respectés.
 - **Page de connexion** : elle est dans `middleware.js`, avec ses propres styles et sans aucune ressource externe. Si une couleur change dans `styles.css`, il faut la reporter dans cette page.

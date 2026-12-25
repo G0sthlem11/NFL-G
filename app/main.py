@@ -13,8 +13,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 
 from .data.cache import SeasonCache
-from .data.models import (BestTeam, DivisionStandings, Game, GameDetail, Meta, PlayerSeason, Rankings, RosterIndex,
-                          RosterTeam, Team)
+from .data.models import (BestTeam, DivisionStandings, Game, GameDetail, MaddenRatings, Meta, PlayerSeason, Rankings,
+                          RosterIndex, RosterTeam, Team)
 from .data.repository import NflRepository
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -61,6 +61,11 @@ def standings() -> list[DivisionStandings]:
 @app.get("/api/rankings", response_model=Rankings)
 def rankings() -> Rankings:
     return repo.rankings()
+
+
+@app.get("/api/madden", response_model=MaddenRatings)
+def madden() -> MaddenRatings:
+    return repo.madden()
 
 
 @app.get("/api/best/season", response_model=BestTeam)

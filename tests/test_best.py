@@ -59,19 +59,3 @@ def test_offensive_line_is_the_best_unit():
     teams = [team("AAA", "BBB", 1, 180, 4, hits=1), team("BBB", "AAA", 1, 150, 1, hits=6)]
     b = best(1, [stat("QB1", "AAA", "QB", 1, attempts=1)], teams=teams)
     assert (b.line.team, b.line.score, b.line.qb_hits) == ("BBB", 130, 1)
-
-
-def test_week_note_compares_with_the_whole_season():
-    # RB1 : 100, 60, 20 yards ; RB2 : 40 chaque semaine. Médiane 40, maximum 100.
-    stats = [stat("RB1", "AAA", "RB", w, rushing_yards=y) for w, y in ((1, 100), (2, 60), (3, 20))]
-    stats += [stat("RB2", "BBB", "RB", w, rushing_yards=40) for w in (1, 2, 3)]
-    assert best(1, stats).offense[0].note == 99  # meilleur match de la saison
-    assert best(2, stats).offense[0].note == 73  # 60 + 39 x (60 - 40) / (100 - 40)
-    assert best(3, stats).offense[0].note == 60  # match médian
-
-
-def test_season_note_and_no_note_without_comparison():
-    stats = [stat(f"WR{i}", "AAA", "WR", 1, receiving_yards=20 * i) for i in range(1, 6)]
-    assert [p.note for p in best(None, stats).offense] == [99, 80, 60]
-    one = [stat("RB1", "AAA", "RB", 1, rushing_yards=80)]
-    assert best(1, one).offense[0].note is None
