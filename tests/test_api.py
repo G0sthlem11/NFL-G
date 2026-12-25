@@ -188,3 +188,10 @@ def test_player_page_shows_current_team_and_ranking_position(client, monkeypatch
     # Passé chez BBB sans y avoir encore joué.
     monkeypatch.setattr("app.data.repository.current_teams", lambda rosters: {"P1": "BBB"})
     assert client.get("/api/players/P1").json()["teams"] == ["AAA", "BBB"]
+
+
+def test_manifest_leaves_android_navigation_bar_to_the_phone_theme(client):
+    # Une couleur ici serait figée dans l'app installée, en clair comme en sombre.
+    m = client.get("/manifest.webmanifest").json()
+    assert "theme_color" not in m
+    assert m["display"] == "standalone" and len(m["icons"]) == 3
