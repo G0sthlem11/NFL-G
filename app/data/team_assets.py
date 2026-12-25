@@ -1,8 +1,8 @@
 """Couleurs et logos des équipes, préparés pour le front.
 
 Couleurs : nflverse donne une couleur principale (team_color) et une
-secondaire (team_color2). Le point de couleur affiché à côté de chaque
-équipe doit rester visible sur le fond de la page. Pour chacun des deux
+secondaire (team_color2). La barre de couleur de chaque équipe (stats
+comparées d'un match) doit rester visible sur le fond. Pour chacun des deux
 thèmes, on garde la principale si son contraste avec le fond atteint
 MIN_CONTRAST, sinon la secondaire si elle fait mieux. Exemples : PIT (noir)
 passe au jaune en thème sombre, NO (or pâle) au noir en thème clair.

@@ -59,7 +59,7 @@ La documentation interactive de l'API se trouve à l'adresse <http://127.0.0.1:8
 
 | Page | Adresse | Contenu |
 |---|---|---|
-| Semaine | `#/week/8` | Les matchs de la semaine, groupés par jour (heure de Paris), avec le score final ou l'heure du coup d'envoi. Sélecteur Week 1 à 18, puis playoffs. Les flèches ← et → du clavier changent de semaine. |
+| Semaine | `#/week/8` | Les matchs de la semaine, groupés par jour (heure de Paris), avec le score final ou l'heure du coup d'envoi. Sélecteur Week 1 à 18, puis playoffs. Sur mobile, on change de semaine en glissant le doigt ou par la feuille « Semaines » ; sur bureau, par la bande des semaines ou les flèches ← et → du clavier. |
 | Match | `#/game/2026_08_CAR_GB` | Score final et par quart-temps, stade, météo si elle est connue, statistiques d'équipe comparées, MVP, et tous les joueurs qui ont joué (un sélecteur Attaque / Défense, plus un sélecteur d'équipe sur mobile ; deux colonnes sur bureau ; le kicker est avec l'attaque). |
 | Équipes | `#/standings` | Classement, une table par division : bilan, pourcentage, différence de points, série, puis points marqués et encaissés, bilans en division, en conférence, à domicile et à l'extérieur. Sur mobile, un sélecteur AFC / NFC et un bouton « Toutes les colonnes » (les quatre premières sinon). Chaque équipe mène à son effectif. |
 | Effectifs | `#/rosters` | Les 32 équipes par conférence et division (logo, nom, ville, bilan), deuxième vue de l'onglet Équipes. |
@@ -393,7 +393,7 @@ app/
     normalize.py     lignes nflverse vers modèles (heure de Paris, valeurs manquantes)
     key_players.py   joueurs d'un match (QB, attaque, ligne, défense, kickers) et MVP
     key_players.toml pondérations des scores et du MVP
-    rankings.py      classements par poste (titulaire de chaque équipe)
+    rankings.py      classements par poste (titulaire actuel de chaque équipe)
     rosters.py       effectifs : dernières photos du roster et du depth chart, tri et regroupement
     college_logos.toml  correspondances manuelles université nflverse -> équipe ESPN
     college_logos.json  université -> fichiers de logo (généré par scripts.fetch_college_logos)
@@ -401,7 +401,9 @@ app/
     team_assets.py   couleurs d'équipe (contraste) et chemins des logos (128 et 48 px)
     repository.py    accès aux données normalisées
   static/            front HTML/CSS/JS vanilla (routage par #)
-    anim.js          animations discrètes (fondus, cascade, compteurs), coupées si prefers-reduced-motion
+    app.js           pages, navigation et composants
+    styles.css       système de design (variables en tête) et styles des pages
+    anim.js          mouvements et gestes (pages, semaines, feuilles), réduits à un fondu si prefers-reduced-motion
     vendor/motion.js Motion 14.4.0 (https://motion.dev, MIT), copie locale
     logos/           logos des équipes (128 px), logos/dark/ pour le thème sombre, logos/48/ en petit,
                      logos/college/ pour les universités (48 px)
@@ -428,6 +430,17 @@ Le front ne voit jamais les DataFrames bruts : il ne reçoit que les modèles Py
 | `GET /api/rosters/{abbr}` | L'effectif d'une équipe (ex. `HOU`), groupé par unité et par poste. |
 | `POST /api/refresh` | Forcer l'actualisation. |
 
+## Design du front
+
+Principes du skill apple-design, en HTML, CSS et JavaScript sans framework. Les règles à suivre sont dans la section « Design » de `CLAUDE.md`, les variables en tête de `app/static/styles.css`.
+
+- **Navigation** : trois onglets, Matchs, Équipes (Classement et Effectifs) et Joueurs, en bas sur mobile et en haut sur bureau. Les pages Match, Effectif et Joueur s'ouvrent par-dessus, avec un bouton retour.
+- **Historique** : ouvrir un détail ajoute une étape ; changer de semaine, de vue ou de poste la remplace. Le bouton retour d'Android ferme d'abord une feuille ouverte, puis revient à la page précédente, à la même position de défilement. Un rechargement garde l'historique de la session.
+- **Composants** (dans `app.js`) : `segmented` (sélecteur à curseur), `openSheet` (feuille qui monte du bas, panneau centré sur bureau), `teamBadge` et `logoImg` (logos), `headshot` (portraits), `statCells` (suite de stats). Les listes sont des groupes `.group`, les tableaux des `.data`.
+- **Mouvements** (dans `anim.js`, avec Motion) : ressorts qui partent de la position affichée, gardent la vitesse du doigt et peuvent être interrompus.
+- **Thèmes** : clair et sombre selon le réglage du système. Les réglages `prefers-reduced-motion`, `prefers-reduced-transparency` et `prefers-contrast` sont respectés.
+- **Page de connexion** : elle est dans `middleware.js`, avec ses propres styles et sans aucune ressource externe. Si une couleur change dans `styles.css`, il faut la reporter dans cette page.
+
 ## Source et limites
 
 - **Source** : nflverse publie ses jeux de données sur GitHub. On utilise le calendrier et les résultats, les stats par joueur et par équipe, les stats avancées défensives de PFR (pressions), la table des joueurs (correspondance des identifiants PFR et nflverse, positions), les snaps par match (PFR), les équipes, le play-by-play, les rosters hebdomadaires et les depth charts (ESPN).
@@ -435,15 +448,15 @@ Le front ne voit jamais les DataFrames bruts : il ne reçoit que les modèles Py
   - un match commencé depuis plus de 4 h mais encore sans score affiche « Score en attente » au lieu de « À venir » ;
   - un match terminé dont les stats des joueurs ne sont pas encore publiées affiche « Stats en attente » dans la liste, et « Stats en attente de publication » sur sa page, à la place des tableaux.
 - **Météo** : elle n'est renseignée que pour une partie des matchs en extérieur, et quasiment jamais sous dôme. Elle s'affiche seulement quand elle existe.
-- **Statistiques des joueurs** : `player_stats` ne contient que les joueurs ayant au moins une stat dans le match. Un titulaire présent sur le terrain mais sans aucune stat est donc traité comme un remplacé, avec la mention « actif sans stat ».
+- **Statistiques des joueurs** : `player_stats` ne contient que les joueurs ayant au moins une stat dans le match. Sur la page d'un match, les autres joueurs viennent des snaps et apparaissent sans stat. La fiche d'un kicker ne contient pas ses field goals, qui sont dans le classement des kickers et sur la page de chaque match.
 - **Classement** : le départage des égalités est simplifié (confrontations directes, puis division, conférence et différence de points). Les règles officielles de la NFL vont plus loin. Dans de rares cas d'égalité, l'ordre peut différer du classement officiel.
 - **Playoffs** : les semaines WC, DIV, CONF et SB apparaissent dès que nflverse les ajoute au calendrier.
 - **Couleurs et logos** :
-  - **Couleurs** : `team_color` / `team_color2` de nflverse. Elles ne servent plus qu'aux liserés (carte du MVP, gagnant dans l'en-tête d'un match). Chaque équipe prend sa couleur secondaire quand la principale contraste trop peu avec le fond (moins de 2:1, calcul WCAG dans `app/data/team_assets.py`), séparément pour le thème clair et le sombre.
-  - **Logos partout** : chaque équipe s'affiche avec son logo et son abréviation de 3 lettres, sans son nom en toutes lettres (il apparaît au survol). Un seul composant les produit, `teamBadge` dans `app.js` : page Semaine, équipes au repos, classement, classements par poste, page joueur, titres des joueurs d'un match. Seuls les tableaux par quart-temps et de stats d'équipe gardent l'abréviation seule, puisque les grands logos sont juste au-dessus.
-  - **Tailles** : 22 px dans les listes, 20 px dans le classement, 18 px dans les tableaux, 24 px dans les titres. Les grands logos de l'en-tête d'un match font 88 px (64 px sur mobile).
+  - **Couleurs** : `team_color` / `team_color2` de nflverse. Elles ne servent qu'aux barres de comparaison des stats d'équipe, sur la page d'un match. Chaque équipe prend sa couleur secondaire quand la principale contraste trop peu avec le fond (moins de 2:1, calcul WCAG dans `app/data/team_assets.py`), séparément pour le thème clair et le sombre.
+  - **Logos partout** : chaque équipe s'affiche avec son logo, suivi de son abréviation de 3 lettres (`teamBadge` dans `app.js`, nom complet au survol) ou de son surnom quand la place le permet : page Semaine, classement et liste des effectifs.
+  - **Tailles** : de 18 à 28 px dans les listes et les tableaux, 36 px dans la liste des effectifs, 72 px dans l'en-tête d'un match et 84 px dans celui d'un effectif.
   - **Fichiers** : les logos (ESPN, via `team_logo_espn`) sont copiés dans `app/static/logos/` en 128 px, avec la variante ESPN pour fond sombre dans `logos/dark/`. Le thème sombre bascule tout seul sur cette variante (`<picture>` et `prefers-color-scheme`). Exception : la variante sombre ESPN des Rams (LA, ainsi que ses anciennes abréviations LAR et STL) et des Jets (NYJ) est une silhouette toute blanche, qui détonne à côté des autres logos. Ces équipes gardent leur logo couleur dans les deux thèmes (`COLOR_LOGO_IN_DARK` dans `app/data/team_assets.py`). `py -m scripts.resize_logos` signale toute nouvelle variante sombre sans couleur. Pour les retélécharger : `py -m scripts.fetch_logos`.
-  - **Petits logos** : les grands logos de 128 px servent à l'en-tête d'un match ; partout ailleurs, on utilise des versions de 48 px (`logos/48/` et `logos/48/dark/`), qui suffisent pour un écran haute densité. Avec une palette de 256 couleurs, les 72 fichiers passent de 494 Ko à 119 Ko (76 % de moins, environ 1,6 Ko par logo). Le script équilibre aussi le poids visuel. Il recadre chaque logo sur sa partie visible, puis réduit les logos massifs (TEN, PIT, CHI…) jusqu'à la surface couverte médiane, sans descendre sous 75 % de leur taille. Les logos fins (NYJ, LAC) gardent toute la place de leur boîte. L'écart de surface entre logos passe d'environ 5,6× à environ 3×. Pour les régénérer après `fetch_logos` : `py -m scripts.resize_logos`. Ce script exige Pillow (`py -m pip install pillow`), dont ni l'app ni l'Action n'ont besoin, puisque les fichiers sont versionnés.
+  - **Petits logos** : les grands logos de 128 px servent aux en-têtes d'un match et d'un effectif ; partout ailleurs, on utilise des versions de 48 px (`logos/48/` et `logos/48/dark/`), qui suffisent pour un écran haute densité. Avec une palette de 256 couleurs, les 72 fichiers passent de 494 Ko à 119 Ko (76 % de moins, environ 1,6 Ko par logo). Le script équilibre aussi le poids visuel. Il recadre chaque logo sur sa partie visible, puis réduit les logos massifs (TEN, PIT, CHI…) jusqu'à la surface couverte médiane, sans descendre sous 75 % de leur taille. Les logos fins (NYJ, LAC) gardent toute la place de leur boîte. L'écart de surface entre logos passe d'environ 5,6× à environ 3×. Pour les régénérer après `fetch_logos` : `py -m scripts.resize_logos`. Ce script exige Pillow (`py -m pip install pillow`), dont ni l'app ni l'Action n'ont besoin, puisque les fichiers sont versionnés.
   - **Logos des universités** (onglet Effectifs) : logos ESPN des équipes universitaires, la même famille que les logos NFL. La liste vient de l'API publique d'ESPN (`site.api.espn.com/…/college-football/teams`, sans clé) et les images de son CDN, en 48 px. Ils sont rangés dans `app/static/logos/college/<id ESPN>.png`, avec une version sombre dans `logos/college/dark/` quand c'est utile.
     - **Correspondance des noms** : le nom nflverse normalisé (minuscules, sans accents ni ponctuation, sans « University ») est comparé aux noms ESPN. Un nom qui désigne plusieurs équipes n'est jamais choisi tout seul. Les cas ambigus ou mal orthographiés (Miami et Miami (Ohio), USC, Texas, N.C. State, Mississippi = Ole Miss, anciens noms…) sont dans [`app/data/college_logos.toml`](app/data/college_logos.toml), avec `false` pour une université volontairement sans logo. Le résultat est écrit dans `app/data/college_logos.json`, que l'app lit.
     - **Recadrage** : chaque logo est téléchargé en 128 px puis traité comme les petits logos NFL (`fit_square` de `scripts/resize_logos.py`). Il est recadré sur sa partie visible, car les marges transparentes d'ESPN varient beaucoup d'une université à l'autre, puis son poids visuel est équilibré et il est centré dans un carré de 48 px.
