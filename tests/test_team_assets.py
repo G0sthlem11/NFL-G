@@ -1,4 +1,7 @@
 """Couleurs des points d'équipe (contraste avec le fond) et logos locaux."""
+import re
+from pathlib import Path
+
 import pytest
 
 from app.data import team_assets as ta
@@ -81,3 +84,11 @@ def test_small_logos_versioned_for_every_logo(sub):
     total_big = sum((big_dir / n).stat().st_size for n in big)
     total_small = sum((small_dir / n).stat().st_size for n in big)
     assert total_small < total_big / 2
+
+
+def test_every_player_flag_has_its_file():
+    static = Path(__file__).resolve().parent.parent / "app" / "static"
+    flags = re.findall(r'^  "(00-\d{7})": "([a-z]{2})",', (static / "flags.js").read_text(encoding="utf-8"), re.M)
+    assert dict(flags)["00-0034429"] == "au"  # Jordan Mailata
+    assert len(flags) == len(dict(flags))  # aucun joueur en double
+    assert {code for _, code in flags} | {"us"} == {p.stem for p in (static / "flags").glob("*.svg")}

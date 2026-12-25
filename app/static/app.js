@@ -1725,9 +1725,7 @@ view.addEventListener("click", (e) => {
 });
 
 // --- Carte joueur « Ultimate Team » ----------------------------------------
-// Exceptions à la nationalité « us » : { "<player_id>": "ca" } (nflverse ne la
-// fournit pas). Le drapeau correspondant va dans flags/<code>.svg.
-const FUT_FLAGS = {};
+// Drapeau américain par défaut, exceptions dans flags.js (FUT_FLAGS).
 
 // Portrait entier (épaules comprises), sans le recadrage visage de headshotUrl().
 function futPortraitUrl(url) {
