@@ -110,6 +110,7 @@ function loadingLater(target = view) {
   loadingTimer = setTimeout(() => {
     if (seq !== state.routeSeq) return;
     target.innerHTML = `<p class="state-msg">Chargement…</p>`;
+    if (target === view) renderBar();
   }, 300);
 }
 
@@ -320,18 +321,23 @@ function closeSheetThen(f) {
 }
 
 // --- Barre supérieure -------------------------------------------------
-// bar : titre réduit (html), affiché quand le grand titre est passé dessous,
-// et adresse de repli du bouton retour (détails seulement).
+// Onglets : le titre de la page est dans la barre, à droite du logo (head, ou
+// title), avec ses boutons à droite (actions). Détails : bouton retour (adresse
+// de repli dans back), et titre réduit (html) quand le grand est passé dessous.
 let bar = {};
 const setBar = (b) => { bar = b; };
 const topbar = document.getElementById("topbar");
 const topbarTitle = document.getElementById("topbar-title");
+const barHead = document.getElementById("bar-head");
+const barActions = document.getElementById("bar-actions");
 const backLink = document.getElementById("back");
 const BACK_ICON = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>`;
-let hero = null; // grand titre (ou tableau de score) de la page
+let hero = null; // grand titre (ou tableau de score) d'une page de détail
 
 function renderBar() {
-  topbarTitle.innerHTML = bar.html || esc(bar.title || "");
+  topbarTitle.innerHTML = bar.back ? bar.html || esc(bar.title || "") : "";
+  barHead.innerHTML = bar.back ? "" : `<h1 class="page-title">${bar.head || esc(bar.title || "")}</h1>`;
+  barActions.innerHTML = bar.actions || "";
   if (nav.stack[nav.idx]) nav.stack[nav.idx].title = bar.title || "";
   backLink.hidden = !bar.back;
   topbar.classList.toggle("has-back", !!bar.back);
@@ -341,7 +347,7 @@ function renderBar() {
     backLink.innerHTML = `${BACK_ICON}<span>${esc(label)}</span>`;
     backLink.setAttribute("aria-label", `Retour : ${label}`);
   }
-  hero = view.querySelector("[data-hero], .page-title");
+  hero = bar.back ? view.querySelector("[data-hero], .page-title") : null;
   onScrollEdge();
 }
 
@@ -353,6 +359,7 @@ function onScrollEdge() {
   topbar.classList.toggle("is-compact", gone);
 }
 window.addEventListener("scroll", onScrollEdge, { passive: true });
+barHead.addEventListener("click", (e) => { if (e.target.closest("[data-weeks]")) openWeeks(); });
 
 // --- Pied de page : données -------------------------------------------
 const fmtDataDate = new Intl.DateTimeFormat("fr-FR", { timeZone: TZ, day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -579,15 +586,6 @@ function groupByDay(games) {
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, v]) => v);
 }
 
-function weekSummary(info) {
-  if (!info) return "Pas encore au calendrier";
-  const { games, finals } = info;
-  const n = `${games} match${games > 1 ? "s" : ""}`;
-  if (finals === 0) return `${n} à venir`;
-  if (finals === games) return `${n}, tous terminés`;
-  return `${n}, ${finals} terminé${finals > 1 ? "s" : ""}`;
-}
-
 const metaStamp = () => state.meta?.fetched_at || state.meta?.generated_at || "";
 const weekInfo = (week) => state.meta.weeks.find((w) => w.week === week);
 const shownWeek = () => Number(/^#\/week\/(\d+)$/.exec(currentHash())?.[1] ?? state.meta?.current_week ?? 1);
@@ -598,9 +596,9 @@ function weekNeighbor(week, dir) {
   return i < 0 ? null : weeks[i + dir] ?? null;
 }
 
-// Titre et flèches. Sur mobile, le titre ouvre la feuille des semaines ; sur
-// bureau, la bande des semaines est visible sous le titre.
-function weekHead(week) {
+// Barre de la page Semaine : titre et flèches. Sur mobile, le titre ouvre la
+// feuille des semaines ; sur bureau, la bande des semaines est sous la barre.
+function weekBar(week) {
   const arrow = (dir) => {
     const w = weekNeighbor(week, dir);
     const icon = dir < 0 ? CHEVRON.left : CHEVRON.right;
@@ -609,12 +607,11 @@ function weekHead(week) {
       : `<a class="round-btn" href="#/week/${w}" aria-label="${esc(weekLabel(w))}">${icon}</a>`;
   };
   const label = esc(weekLabel(week));
-  return `
-    <div>
-      <h1 class="page-title"><button type="button" class="title-btn" data-weeks aria-haspopup="dialog">${label}${CHEVRON.down}</button><span class="title-txt">${label}</span></h1>
-      <p class="page-sub">${weekSummary(weekInfo(week))}</p>
-    </div>
-    <div class="round-nav">${arrow(-1)}${arrow(1)}</div>`;
+  return {
+    title: weekLabel(week),
+    head: `<button type="button" class="title-btn" data-weeks aria-haspopup="dialog"><span>${label}</span>${CHEVRON.down}</button><span class="title-txt">${label}</span>`,
+    actions: arrow(-1) + arrow(1),
+  };
 }
 
 function weekStrip(current) {
@@ -703,23 +700,19 @@ let headWeek = null;
 function updateWeekHead(week) {
   if (headWeek === week) return;
   headWeek = week;
-  const label = weekLabel(week);
-  const head = view.querySelector(".week-head");
-  const focused = head.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
-  const forward = focused && head.querySelectorAll("a.round-btn")[0]?.getAttribute("href") !== focused;
-  head.innerHTML = weekHead(week);
+  const focused = barActions.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
+  const forward = focused && barActions.querySelectorAll("a.round-btn")[0]?.getAttribute("href") !== focused;
+  setBar(weekBar(week));
+  renderBar();
   if (focused) { // le focus reste sur la même flèche
-    const arrows = head.querySelectorAll("a.round-btn");
+    const arrows = barActions.querySelectorAll("a.round-btn");
     (forward ? arrows[arrows.length - 1] : arrows[0])?.focus({ preventScroll: true });
   }
   view.querySelectorAll(".week-strip a").forEach((a) => {
     if (a.getAttribute("href") === `#/week/${week}`) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  document.title = `${label} — NFL Gameday`;
-  setBar({ title: label });
-  topbarTitle.textContent = label;
-  hero = head.querySelector(".page-title");
+  document.title = `${weekLabel(week)} — NFL Gameday`;
 }
 
 async function renderWeek(week, quiet = false) {
@@ -729,6 +722,7 @@ async function renderWeek(week, quiet = false) {
   let shell = view.querySelector(".week-shell");
   if (shell && shell.dataset.stamp !== metaStamp()) shell = null;
   if (shell) updateWeekHead(week);
+  else setBar(weekBar(week));
   const body = shell?.querySelector(".week-body");
   const render = (html) => {
     if (body) {
@@ -737,10 +731,8 @@ async function renderWeek(week, quiet = false) {
     } else {
       headWeek = week;
       document.title = `${weekLabel(week)} — NFL Gameday`;
-      setBar({ title: weekLabel(week) });
       paint(`
         <div class="week-shell" data-stamp="${esc(metaStamp())}">
-          <header class="page-head week-head">${weekHead(week)}</header>
           ${weekStrip(week)}
           <div class="week-pager"><div class="week-body">${html}</div></div>
         </div>`);
@@ -1028,7 +1020,6 @@ function mvpCard(k) {
 }
 
 view.addEventListener("click", (e) => {
-  if (e.target.closest("[data-weeks]")) { openWeeks(); return; }
   const b = e.target.closest(".kp [data-seg]");
   if (!b) return;
   if (!pickSegment(b)) return;
@@ -1159,8 +1150,6 @@ async function renderStandings() {
   }
   if (seq !== state.routeSeq) return;
   paint(`
-    <header class="page-head"><h1 class="page-title">Équipes</h1></header>
-    <p class="page-sub">Choisis une équipe pour voir son effectif</p>
     <div class="confs" data-conf="${state.conf}">
       <div class="conf-switch">${confSwitch()}</div>
       ${["AFC", "NFC"].map((c) => `<section class="conf" data-c="${c}"><h2 class="section-h">${c}</h2><div class="divisions">${divisions.filter((d) => d.conference === c).map(standingsTable).join("")}</div></section>`).join("")}
@@ -1536,8 +1525,6 @@ function centerPill(strip, smooth) {
   strip.scrollTo({ left: a.offsetLeft - (strip.clientWidth - a.offsetWidth) / 2, behavior: smooth && !anim.reduced() ? "smooth" : "auto" });
 }
 
-const rkSub = (pos) => `${esc(RK_TITLES[pos.key] || pos.key)}, top ${Math.min(state.rk.data.top, pos.rows.length)}`;
-
 async function renderRankings(key) {
   setBar({ title: "Joueurs" });
   let shell = view.querySelector(".rk-shell");
@@ -1567,14 +1554,11 @@ async function renderRankings(key) {
       else a.removeAttribute("aria-current");
     });
     centerPill(shell.querySelector(".rk-strip"), true);
-    shell.querySelector(".rk-sub").innerHTML = rkSub(pos);
     paint(rkBody(pos), body);
     return;
   }
   paint(`
     <div class="rk-shell" data-stamp="${esc(metaStamp())}">
-      <header class="page-head"><h1 class="page-title">Joueurs</h1></header>
-      <p class="page-sub rk-sub">${rkSub(pos)}</p>
       ${rkStrip(data, pos.key)}
       <div class="rk-body">${rkBody(pos)}</div>
     </div>`);
@@ -1958,7 +1942,6 @@ async function renderBest(arg) {
   document.title = "Équipe type — NFL Gameday";
   setBar({ title: "Équipe type" });
   const shell = (sub, body) => paint(`
-    <header class="page-head"><h1 class="page-title">Équipe type</h1></header>
     <div class="best-switch">${segmented([{ key: "week", html: "Semaine" }, { key: "season", html: "Saison" }], season ? "season" : "week", "Période")}</div>
     <div class="best-head">
       ${season

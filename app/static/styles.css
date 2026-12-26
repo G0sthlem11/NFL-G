@@ -121,6 +121,12 @@ main:focus, .sheet:focus { outline: none; }
 .brand { display: flex; align-items: center; gap: 8px; min-height: var(--tap); font-weight: 650; letter-spacing: -0.01em; }
 .logo { width: 34px; height: 34px; margin-left: -5px; flex: none; }
 .topbar-start { display: flex; align-items: center; gap: 20px; min-width: 0; }
+/* Titre des onglets, à droite du logo : il reste dans la barre au défilement. */
+.topbar-start:has(.bar-head > *) { flex: 1; gap: 8px; }
+.topbar:not(.has-back) .brand span { display: none; }
+.bar-head { flex: 1; min-width: 0; }
+.bar-head:empty, .round-nav:empty { display: none; }
+.bar-head .page-title { font-size: 1.75rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .back-btn { display: inline-flex; align-items: center; gap: 2px; min-height: var(--tap); margin-left: -8px; padding-right: 8px; border-radius: var(--r-control); color: var(--accent); font-weight: 550; }
 .back-btn span { max-width: 26vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-title {
@@ -180,17 +186,18 @@ main:focus, .sheet:focus { outline: none; }
   .topbar-title { left: auto; right: 0; max-width: 220px; transform: translateY(6px); }
   .is-compact .topbar-title { transform: none; }
 }
+/* Fenêtre étroite sur bureau : le titre tient avant les onglets centrés. */
+@media (min-width: 800px) and (max-width: 999px) { .bar-head .page-title { font-size: 1.375rem; } }
 
 /* --- Page --------------------------------------------------------------- */
 main { max-width: calc(var(--max) + 2 * var(--gutter)); min-height: 70vh; margin: 0 auto; padding: 4px var(--gutter) 32px; }
 .page-exit { position: fixed; z-index: 10; padding: 4px var(--gutter) 32px; background: var(--bg); pointer-events: none; }
 
-.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .page-title { font-size: 2.125rem; line-height: 1.15; font-weight: 750; letter-spacing: -0.022em; }
-.page-sub { margin-top: 2px; color: var(--text-2); font-size: 0.9375rem; }
 .section-h { font-size: 1.375rem; line-height: 1.2; font-weight: 700; letter-spacing: -0.015em; }
-.title-btn { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); margin: -5px 0; font-weight: inherit; letter-spacing: inherit; border-radius: var(--r-control); }
-.title-btn .icon { width: 26px; height: 26px; margin-top: 4px; color: var(--accent); }
+.title-btn { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: var(--tap); font-weight: inherit; letter-spacing: inherit; border-radius: var(--r-control); }
+.title-btn span { overflow: hidden; text-overflow: ellipsis; }
+.title-btn .icon { width: 24px; height: 24px; margin-top: 3px; color: var(--accent); }
 .title-txt { display: none; }
 
 .group-label { margin: 24px 0 8px; padding: 0 16px; font-size: 0.9375rem; font-weight: 600; color: var(--text-2); }
@@ -223,9 +230,8 @@ main { max-width: calc(var(--max) + 2 * var(--gutter)); min-height: 70vh; margin
 .seg > :not(.seg-thumb) { position: relative; display: flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 16px; border-radius: 999px; color: var(--text-2); }
 .seg > [aria-current], .seg > [aria-pressed="true"] { color: var(--text); }
 .seg-thumb { position: absolute; inset: 3px auto 3px 3px; width: calc((100% - 6px) / var(--n)); border-radius: 999px; background: var(--thumb); box-shadow: 0 1px 3px rgb(0 0 0 / 0.12); transform: translateX(calc(100% * var(--i))); transition: transform 0.35s var(--ease); }
-.page-head + .seg { margin-top: 12px; max-width: 420px; }
 
-.strip { display: flex; gap: 6px; margin: 16px calc(-1 * var(--gutter)) 0; padding: 0 var(--gutter); overflow-x: auto; scrollbar-width: none; }
+.strip { display: flex; gap: 6px; margin: 6px calc(-1 * var(--gutter)) 0; padding: 0 var(--gutter); overflow-x: auto; scrollbar-width: none; }
 .pill { flex: none; display: grid; place-items: center; min-width: 44px; min-height: 40px; padding: 0 10px; border-radius: 999px; font-size: 0.9375rem; font-weight: 600; color: var(--text-2); }
 /* Survol à la souris seulement : au doigt, il resterait collé après l'appui.
    Jamais sur la pastille choisie, qui garde l'accent. */
@@ -419,7 +425,7 @@ main { max-width: calc(var(--max) + 2 * var(--gutter)); min-height: 70vh; margin
 .count { margin-left: 4px; font-weight: 500; }
 
 /* --- Onglet Équipes ------------------------------------------------------------ */
-.conf-switch { margin-top: 12px; }
+.conf-switch { margin-top: 6px; }
 .conf .section-h { display: none; }
 .standings th:first-child { width: 100%; }
 .standings td { min-width: 68px; }
@@ -522,7 +528,7 @@ ol.group.rk-list > .pl + .pl::before { left: 84px; }
 
 /* --- Effectif d'une équipe -------------------------------------------------------- */
 /* Équipe type : les cartes en formation, puis la liste avec les stats. */
-.best-switch { margin-top: 12px; max-width: 420px; }
+.best-switch { margin-top: 6px; max-width: 420px; }
 .best-head { margin: 12px 0; }
 .best-unit .section-h { display: none; }
 /* Carte joueur « Ultimate Team ». Exception voulue aux règles de design : dégradé
