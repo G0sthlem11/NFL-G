@@ -26,12 +26,12 @@ Réglages dans la section ``[rankings]`` de ``key_players.toml``.
    équipes confondues. Classement sur la **moyenne par match joué**.
    Matchs joués : ceux où le joueur a au moins un snap de son côté du ballon,
    ou une ligne de stats. Kicker : les matchs où il apparaît dans player_stats.
-   Un joueur sous ``min_games`` matchs joués n'est classé que si le poste n'a
+   Minimum de matchs : ``games_needed``, le même à tous les postes, qui monte
+   avec la saison. Un joueur en dessous n'est classé que si le poste n'a
    pas ``top`` joueurs au-dessus (QB, kickers) : il passe alors en fin de
    classement. Égalité : le total, puis le nom et l'identifiant.
-   Un poste peut avoir ses propres réglages (``weights`` et ``min_share`` dans
-   ``[rankings.groups]``) : pour les cornerbacks, un plaquage compte moitié moins
-   et il faut avoir joué la moitié des matchs.
+   Un poste peut avoir ses propres pondérations (``weights`` dans
+   ``[rankings.groups]``) : pour les cornerbacks, un plaquage compte moitié moins.
 """
 from __future__ import annotations
 
@@ -58,6 +58,18 @@ SUM_COLUMNS = [
 ]
 # Côté du ballon dont on compte les snaps, selon le score du poste.
 SNAP_SIDE = {"qb": "off", "offense": "off", "defense": "def", "kicker": None}
+
+
+REGULAR_GAMES = 17  # les playoffs ne relèvent pas le minimum de matchs
+
+
+def games_needed(team_games: int, cfg: dict) -> int:
+    """Matchs joués au minimum, après ``team_games`` matchs de saison : aucune
+    limite au début, puis la moitié des matchs, arrondie au-dessus."""
+    rk = cfg["rankings"]
+    if team_games <= rk["free_games"]:
+        return 1
+    return math.ceil(min(team_games, REGULAR_GAMES) * rk["min_share"])
 
 
 def _mode(values: list) -> str | None:
@@ -157,16 +169,17 @@ def compute_rankings(season: int, stats: pl.DataFrame, snaps: pl.DataFrame, play
     cfg = cfg or load_config()
     rk = cfg["rankings"]
     groups = rk["groups"]
-    min_games, top = int(rk["min_games"]), int(rk["top"])
+    top = int(rk["top"])
     if stats.is_empty():
-        return Rankings(season=season, min_games=min_games, top=top)
+        return Rankings(season=season, min_games=1, top=top)
     stats = (stats.filter(pl.col("player_id").is_not_null())
              .with_columns(pl.col("team").map_elements(canonical_team, return_dtype=pl.Utf8))
              .sort("week"))
     snaps = snaps_with_ids(snaps, players, stats)
     snap_games = set(snaps["game_id"].to_list())
-    # Matchs joués par l'équipe qui en a le plus, pour min_share.
+    # Avancée de la saison : les matchs de l'équipe qui en a joué le plus.
     team_games = stats.select("team", "game_id").unique().group_by("team").len()["len"].max() or 0
+    min_games = games_needed(team_games, cfg)
 
     # Postes, toutes sources confondues.
     src: dict[str, dict] = {}
@@ -211,7 +224,6 @@ def compute_rankings(season: int, stats: pl.DataFrame, snaps: pl.DataFrame, play
         side = SNAP_SIDE[kind]
         section = "defense" if kind == "defense" else "offense" if kind == "offense" else "mvp"
         gcfg = {**cfg, section: {**cfg[section], **spec.get("weights", {})}}
-        need = max(min_games, math.ceil(team_games * spec.get("min_share", 0)))
         rows: list[RankingRow] = []
         for pid in members[g]:
             prow = by_player[pid]
@@ -226,7 +238,7 @@ def compute_rankings(season: int, stats: pl.DataFrame, snaps: pl.DataFrame, play
             rows.append(RankingRow(
                 rank=0, player_id=pid, name=names[pid], team=current.get(pid) or last["team"],
                 position=as_str(last.get("position")), headshot_url=as_str(last.get("headshot_url")),
-                games=games, snaps=None if side is None else vol, eligible=games >= need,
+                games=games, snaps=None if side is None else vol, eligible=games >= min_games,
                 score_total=round(total, 1), score_avg=round(total / games, 1),
                 totals=_totals(prow, pid, last, p_total),
             ))
@@ -234,6 +246,6 @@ def compute_rankings(season: int, stats: pl.DataFrame, snaps: pl.DataFrame, play
         # Peu de matchs joués : seulement pour compléter un poste qui n'a pas
         # assez de joueurs.
         rows = rows[:max(top, sum(r.eligible for r in rows))]
-        positions.append(PositionRanking(key=g, score=kind, min_games=need,
+        positions.append(PositionRanking(key=g, score=kind,
                                          rows=[r.model_copy(update={"rank": i + 1}) for i, r in enumerate(rows)]))
     return Rankings(season=season, min_games=min_games, top=top, positions=positions)

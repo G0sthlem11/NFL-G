@@ -107,9 +107,10 @@ DEFAULTS = {
             "kicker_fg": 3.0, "kicker_xp": 1.0, "kicker_fg_50_bonus": 1.0,
             "kicker_factor": 0.66, "qb_min_attempts": 10, "offense_min_touches": 1,
             "kicker_min_attempts": 1, "min_reference_games": 48},
-    "best": {"season_share": 0.5, "line_sack": 15.0, "line_hit": 5.0},
+    "best": {"line_sack": 15.0, "line_hit": 5.0},
     "rankings": {
-        "min_games": 4,
+        "free_games": 4,
+        "min_share": 0.5,
         "top": 50,
         "position_sources": ["pff_position", "ngs_position", "position", "snaps", "stats"],
         "groups": {
@@ -120,7 +121,7 @@ DEFAULTS = {
             "EDGE": {"score": "defense", "codes": ["ED", "EDGE", "DE", "OLB"]},
             "DT": {"score": "defense", "codes": ["DI", "DT", "NT", "DL", "INTERIOR_LINE"]},
             "LB": {"score": "defense", "codes": ["LB", "ILB", "MLB"]},
-            "CB": {"score": "defense", "codes": ["CB", "SLOT_CB", "DB"], "weights": {"tackles": 0.5}, "min_share": 0.5},
+            "CB": {"score": "defense", "codes": ["CB", "SLOT_CB", "DB"], "weights": {"tackles": 0.5}},
             "S": {"score": "defense", "codes": ["S", "FS", "SS", "SAF", "SAFETY", "HIGH_SAFETY"]},
             "K": {"score": "kicker", "codes": ["K", "PK", "FK"]},
         },

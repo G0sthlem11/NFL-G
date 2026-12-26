@@ -367,8 +367,14 @@ Réglages : section `[rankings]` de [`app/data/key_players.toml`](app/data/key_p
 - **Poste** : la première position reconnue parmi `pff_position`, `ngs_position` et `position` (table `load_players`), puis la position des snaps et celle de `player_stats`. `pff_position` passe en premier parce qu'il distingue les pass rushers (`ED`) des linebackers (`LB`), alors que `position` met LB ou OLB pour les deux. Les codes de chaque poste (EDGE = ED, EDGE, DE, OLB…) sont dans la config.
 - **Joueurs classés** : les 50 premiers du poste (`top`), toutes équipes confondues, blessés compris. Une équipe peut donc placer plusieurs joueurs. Le top 50 est recalculé pour chaque stat choisie.
 - **Équipe** : l'équipe actuelle du joueur (dernière photo des rosters), avec les stats de toute sa saison. En 2026, Kirk Cousins compte pour MIN, plus pour LV. Un joueur sans équipe garde la dernière pour laquelle il a joué.
-- **Score** : celui de la catégorie (score QB, offensif, défensif ou barème kicker du MVP), additionné sur toute la saison, puis divisé par les matchs joués. Sous `min_games` matchs (4), un joueur n'apparaît que si le poste n'a pas 50 joueurs au-dessus (QB, kickers), grisé en fin de classement.
-- **Cornerbacks** : un plaquage y vaut 0,5 point au lieu de 1. Un cornerback très visé plaque beaucoup, souvent après une passe réussie face à lui. Il faut aussi avoir joué la moitié des matchs (8 en Week 16), pour qu'un joueur vu 5 fois ne soit pas premier. Ces réglages (`weights` et `min_share`) valent pour la page Joueurs et l'équipe type. Le MVP et la page d'un match gardent le barème commun.
+- **Score** : celui de la catégorie (score QB, offensif, défensif ou barème kicker du MVP), additionné sur toute la saison, puis divisé par les matchs joués.
+- **Minimum de matchs** : le même à tous les postes, et il monte avec la saison, pour qu'un joueur peu vu ne prenne pas la tête. Aucune limite sur les 4 premiers matchs (`free_games`), puis la moitié des matchs, arrondie au-dessus (`min_share`). On compte les matchs de l'équipe qui en a joué le plus, sans les playoffs. En dessous, un joueur n'apparaît que si le poste n'a pas 50 joueurs au-dessus (QB, kickers), grisé en fin de classement.
+
+  | Matchs joués | 1 à 4 | 5-6 | 7-8 | 9-10 | 11-12 | 13-14 | 15-16 | 17 |
+  |---|---|---|---|---|---|---|---|---|
+  | Minimum | aucun | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+
+- **Cornerbacks** : un plaquage y vaut 0,5 point au lieu de 1. Un cornerback très visé plaque beaucoup, souvent après une passe réussie face à lui. Ce réglage (`weights`) vaut pour la page Joueurs et l'équipe type. Le MVP et la page d'un match gardent le barème commun.
 - **Pourcentage de passes** : classé seulement à partir de 10 passes tentées par match.
 
 ## Comment est faite l'équipe type
@@ -378,7 +384,7 @@ Réglages : section `[best]` de [`app/data/key_players.toml`](app/data/key_playe
 - **Formation** : attaque avec QB, RB, 3 WR, TE et une ligne offensive ; défense « nickel » avec 2 EDGE, 2 DT, 2 LB, 3 CB et 2 S.
 - **Critère** : les premiers de chaque poste, avec les mêmes postes et le même score que la page Joueurs.
   - **Semaine** : le score du match, avec l'équipe du jour. Les pressions PFR ne comptent que si tous les matchs joués de la semaine sont couverts.
-  - **Saison** : la moyenne par match, avec l'équipe actuelle, à partir de la moitié des matchs joués (`season_share`).
+  - **Saison** : la moyenne par match, avec l'équipe actuelle, avec le même minimum de matchs que la page Joueurs.
 - **Ligne offensive** : aucune stat gratuite ne note un joueur de ligne. La meilleure ligne est donc retenue en bloc : yards à la course de l'équipe, moins 15 par sack et 5 par QB hit concédés (moyenne par match sur la saison). Elle est résumée à une équipe, sans détailler ses joueurs.
 - **Cartes** : un slider par unité. Toucher une carte la retourne : ses stats sont au dos, et un nouvel appui la remet à l'endroit. Une carte voisine vient en même temps au centre. Avec `prefers-reduced-motion`, un fondu remplace la rotation. Les cartes sont les mêmes que sur la page Joueurs (`futCard`) ; la ligne offensive a une carte d'équipe, avec le logo à la place du portrait et sans note, car Madden ne note pas une ligne. Les portraits sont ceux de la NFL, détourés. Pas de photos en action : les photos libres (Wikimedia Commons) sont souvent anciennes ou hors match, et les photos de presse sont payantes.
 

@@ -2,7 +2,7 @@
 import polars as pl
 
 from app.data.key_players import DEFAULTS
-from app.data.rankings import compute_rankings, resolve_group
+from app.data.rankings import compute_rankings, games_needed, resolve_group
 
 TEAMS = ("AAA", "BBB")
 
@@ -71,8 +71,8 @@ def test_traded_player_counts_for_his_current_team():
 
 
 def test_few_games_only_fill_a_short_position():
-    stats = [stat("WR1", "AAA", "WR", w, receiving_yards=50) for w in range(1, 5)]
-    stats += [stat("WR2", "AAA", "WR", w, receiving_yards=40) for w in range(1, 5)]
+    stats = [stat("WR1", "AAA", "WR", w, receiving_yards=50) for w in range(1, 7)]
+    stats += [stat("WR2", "AAA", "WR", w, receiving_yards=40) for w in range(1, 7)]
     stats += [stat("WR3", "BBB", "WR", 1, receiving_yards=200)]
     players = [player(p, "WR") for p in ("WR1", "WR2", "WR3")]
     cfg = lambda top: {**DEFAULTS, "rankings": {**DEFAULTS["rankings"], "top": top}}  # noqa: E731
@@ -82,19 +82,19 @@ def test_few_games_only_fill_a_short_position():
 
 
 def test_ranked_on_average_with_few_games_last():
-    # WR_A : 4 matchs à 100 ; WR_B : 2 matchs à 150 (sous le minimum) ; moyenne, pas total.
-    stats = [stat("WR_A", "AAA", "WR", w, receiving_yards=100) for w in range(1, 5)]
+    # WR_A : 6 matchs à 100 ; WR_B : 2 matchs à 150 (sous le minimum) ; moyenne, pas total.
+    stats = [stat("WR_A", "AAA", "WR", w, receiving_yards=100) for w in range(1, 7)]
     stats += [stat("WR_B", "BBB", "WR", w, receiving_yards=150) for w in range(1, 3)]
-    snaps = [snap("WR_A", "AAA", "WR", w, off=50) for w in range(1, 5)]
+    snaps = [snap("WR_A", "AAA", "WR", w, off=50) for w in range(1, 7)]
     snaps += [snap("WR_B", "BBB", "WR", w, off=50) for w in range(1, 3)]
     r = rank(stats, snaps, [player("WR_A", "WR", "WR"), player("WR_B", "WR", "WR")])
     rows = r["WR"].rows
     assert ids(r["WR"]) == ["WR_A", "WR_B"]
     assert (rows[0].eligible, rows[1].eligible) == (True, False)
-    assert (rows[0].score_avg, rows[0].score_total) == (100.0, 400.0)
+    assert (rows[0].score_avg, rows[0].score_total) == (100.0, 600.0)
     assert [x.rank for x in rows] == [1, 2]
 
-    cfg = {**DEFAULTS, "rankings": {**DEFAULTS["rankings"], "min_games": 2}}
+    cfg = {**DEFAULTS, "rankings": {**DEFAULTS["rankings"], "min_share": 0.3}}
     r = rank(stats, snaps, [player("WR_A", "WR", "WR"), player("WR_B", "WR", "WR")], cfg)
     assert ids(r["WR"]) == ["WR_B", "WR_A"]  # 150 de moyenne > 100
 
@@ -128,12 +128,17 @@ def test_cornerback_tackles_count_half():
     assert r["S"].rows[0].score_avg == 8.0
 
 
-def test_cornerback_needs_half_of_the_games():
-    # Après 11 matchs : 6 au minimum pour un cornerback, toujours 4 pour un safety.
-    stats = [stat("CB1", "AAA", "CB", w, def_pass_defended=1) for w in range(1, 12)]
-    stats += [stat("CB2", "BBB", "CB", w, def_pass_defended=4) for w in range(1, 6)]
-    stats += [stat("S1", "BBB", "S", w, def_pass_defended=1) for w in range(1, 6)]
-    r = rank(stats, [], [player("CB1", "CB"), player("CB2", "CB"), player("S1", "S")])
-    assert (r["CB"].min_games, r["S"].min_games) == (6, 4)
-    assert [(x.player_id, x.eligible) for x in r["CB"].rows] == [("CB1", True), ("CB2", False)]
-    assert r["S"].rows[0].eligible
+def test_minimum_games_rises_with_the_season():
+    assert [games_needed(n, DEFAULTS) for n in range(1, 18)] == [1, 1, 1, 1, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9]
+    assert games_needed(21, DEFAULTS) == 9  # playoffs compris
+
+
+def test_minimum_games_applies_to_every_position():
+    # Un joueur vu 2 fois mène après 4 matchs, plus après 5.
+    for pos, col in (("QB", "passing_yards"), ("TE", "receiving_yards"), ("S", "def_pass_defended"), ("K", "fg_made")):
+        def after(n):
+            stats = [stat("P1", "AAA", pos, w, **{col: 10}) for w in range(1, n + 1)]
+            stats += [stat("P2", "BBB", pos, w, **{col: 50}) for w in (1, 2)]
+            return rank(stats, [], [player("P1", pos), player("P2", pos)])[pos]
+        assert ids(after(4)) == ["P2", "P1"]
+        assert ids(after(5)) == ["P1", "P2"] and not after(5).rows[1].eligible
