@@ -287,13 +287,12 @@ class RankingRow(BaseModel):
 class PositionRanking(BaseModel):
     key: str  # « QB », « EDGE »…
     score: Literal["qb", "offense", "defense", "kicker"]
-    min_games: int  # matchs joués au minimum à ce poste
     rows: list[RankingRow] = []
 
 
 class Rankings(BaseModel):
     season: int
-    min_games: int
+    min_games: int  # matchs joués au minimum, selon l'avancée de la saison
     top: int  # nombre de joueurs affichés par poste
     positions: list[PositionRanking] = []
 

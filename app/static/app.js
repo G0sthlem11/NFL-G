@@ -1495,7 +1495,7 @@ function rkTable(pos) {
           </tr>
         </thead>
         <tbody>${rows.map((r) => `
-          <tr data-href="${rkHref(r)}"${r.eligible ? "" : ` class="is-low" title="Moins de ${pos.min_games} matchs joués"`}>
+          <tr data-href="${rkHref(r)}"${r.eligible ? "" : ` class="is-low" title="Moins de ${state.rk.data.min_games} matchs joués"`}>
             <td class="rk-rank">${r.rk}</td>
             <th scope="row" class="rk-who"><span class="t-player">${headshot(r)}<a href="${rkHref(r)}">${esc(r.name)}</a></span></th>
             <td class="is-left">${teamBadge(r.team, { size: 22 })}</td>
@@ -1521,7 +1521,7 @@ function rkBody(pos) {
       <button type="button" class="text-btn" data-table>${table ? "Vue simple" : "Détails"}</button>
     </div>
     ${table ? rkTable(pos) : rkSimple(pos)}
-    <p class="note">Équipe actuelle de chaque joueur. Les stats couvrent toute la saison, y compris avec une autre équipe. Sous ${pos.min_games} matchs joués, un joueur est grisé ou absent.${rkMetric(pos).c?.type === "pct" ? ` Pourcentage classé à partir de ${MIN_ATTEMPTS} passes tentées par match.` : ""}</p>`;
+    <p class="note">Équipe actuelle de chaque joueur. Les stats couvrent toute la saison, y compris avec une autre équipe.${state.rk.data.min_games > 1 ? ` Sous ${state.rk.data.min_games} matchs joués, un joueur est grisé ou absent. Ce minimum monte au fil de la saison.` : ""}${rkMetric(pos).c?.type === "pct" ? ` Pourcentage classé à partir de ${MIN_ATTEMPTS} passes tentées par match.` : ""}</p>`;
 }
 
 const rkStrip = (data, current) => `
@@ -1982,7 +1982,7 @@ async function renderBest(arg) {
     shell(played, `<p class="state-msg">Stats en attente de publication.</p>`);
     return;
   }
-  shell(season ? `Moyenne par match, ${d.min_games} matchs joués au minimum` : played, `
+  shell(season ? `Moyenne par match${d.min_games > 1 ? `, ${d.min_games} matchs joués au minimum` : ""}` : played, `
     <div class="best" data-show-unit="${state.bestUnit}">
       <div class="best-side">${segmented([{ key: "offense", html: "Attaque" }, { key: "defense", html: "Défense" }], state.bestUnit, "Unité")}</div>
       <div class="best-units">${bestUnits(d)}</div>

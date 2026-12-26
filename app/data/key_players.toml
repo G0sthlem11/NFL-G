@@ -59,8 +59,7 @@ min_reference_games = 48
 
 [best]
 # Page « Équipe type » (logique dans app/data/best.py).
-# season_share : part des matchs à avoir joués pour l'équipe type de la saison.
-season_share = 0.5
+# Équipe type de la saison : même minimum de matchs que [rankings].
 # Ligne offensive, notée en bloc : yards à la course de l'équipe, moins ces
 # points par sack et par QB hit concédés.
 line_sack = 15
@@ -74,10 +73,13 @@ line_hit = 5
 # Critère : le score de la catégorie (section [mvp] pour QB et kicker,
 # [offense] et [defense] ci-dessus), en moyenne par match joué.
 # top : nombre de joueurs affichés par poste.
-# En dessous de min_games matchs joués, un joueur n'apparaît que si le poste
-# n'a pas assez de joueurs (grisé, en fin de classement).
+# Minimum de matchs joués, le même à tous les postes, qui monte avec la saison :
+# aucun jusqu'à free_games matchs, puis min_share des matchs, arrondi au-dessus
+# (3 après 5 ou 6 matchs, 4 après 7 ou 8… 9 après 17). En dessous, un joueur
+# n'apparaît que si le poste n'a pas assez de joueurs (grisé, en fin de classement).
 top = 50
-min_games = 4
+free_games = 4
+min_share = 0.5
 
 # Sources de la position d'un joueur, par priorité. On retient la première
 # dont le code correspond à un poste ci-dessous (champs de load_players de
@@ -91,11 +93,10 @@ position_sources = ["pff_position", "ngs_position", "position", "snaps", "stats"
 # Postes : score utilisé (qb, offense, defense, kicker) et codes de position
 # qui y mènent, toutes sources confondues. Un joueur dont aucun code n'est
 # dans la liste (OL, P, LS, FB…) n'est pas classé. L'ordre ici est celui du sélecteur.
-# Réglages facultatifs, propres à un poste :
+# Réglage facultatif, propre à un poste :
 #   weights : pondérations qui remplacent celles de la catégorie. Un cornerback
 #     très visé plaque beaucoup, souvent après une passe réussie face à lui :
 #     ses plaquages comptent moitié moins.
-#   min_share : part des matchs à avoir joués (au moins min_games).
 # Le MVP et la page d'un match gardent les pondérations communes.
 [rankings.groups]
 QB   = { score = "qb",      codes = ["QB"] }
@@ -105,6 +106,6 @@ TE   = { score = "offense", codes = ["TE"] }
 EDGE = { score = "defense", codes = ["ED", "EDGE", "DE", "OLB"] }
 DT   = { score = "defense", codes = ["DI", "DT", "NT", "DL", "INTERIOR_LINE"] }
 LB   = { score = "defense", codes = ["LB", "ILB", "MLB"] }
-CB   = { score = "defense", codes = ["CB", "SLOT_CB", "DB"], weights = { tackles = 0.5 }, min_share = 0.5 }
+CB   = { score = "defense", codes = ["CB", "SLOT_CB", "DB"], weights = { tackles = 0.5 } }
 S    = { score = "defense", codes = ["S", "FS", "SS", "SAF", "SAFETY", "HIGH_SAFETY"] }
 K    = { score = "kicker",  codes = ["K", "PK", "FK"] }
