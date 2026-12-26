@@ -1807,15 +1807,18 @@ async function loadRatings() {
 }
 const rating = (p) => state.madden.get(p.player_id) ?? null;
 
-// Couleur du fond : une principale presque noire ou grise ne « pète » pas,
-// on prend alors la secondaire.
-function futColor(team) {
-  const lively = (hex) => {
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt((hex || "").slice(i, i + 2), 16));
-    return Math.max(r, g, b) - Math.min(r, g, b) > 20;
-  };
-  return [team?.color, team?.color2].find(lively) || team?.color || "#3a3a3c";
-}
+// Couleur du haut des cartes. Les couleurs officielles se confondent (quatre
+// équipes ont le même bleu nuit, Browns et Chiefs tiraient toutes deux vers le
+// rouge) : chaque équipe a donc une nuance à elle, tirée de ses couleurs.
+const FUT_COLORS = {
+  ARI: "#8C1540", ATL: "#720A08", BAL: "#531FAA", BUF: "#0034BF", CAR: "#0067A0", CHI: "#1F2444",
+  CIN: "#E87A14", CLE: "#F2581A", DAL: "#62728A", DEN: "#B8480A", DET: "#1C78CC", GB: "#0B3A20",
+  HOU: "#17323F", IND: "#234F96", JAX: "#006C76", KC: "#D4061C", LA: "#2C58D6", LAC: "#0AA2DA",
+  LV: "#575757", MIA: "#00A89F", MIN: "#7338A6", NE: "#00265D", NO: "#8A7634", NYG: "#1B1F8A",
+  NYJ: "#157230", PHI: "#005451", PIT: "#BE9400", SEA: "#4A9A1C", SF: "#A80012", TB: "#C4204F",
+  TEN: "#6193CC", WAS: "#4C110C",
+};
+const futColor = (team) => FUT_COLORS[team?.abbr] || team?.color || "#3a3a3c";
 
 // ``unit`` : carte d'équipe (« Ligne offensive »), avec le logo à la place du
 // portrait et le nom de l'unité à la place du drapeau.
