@@ -530,20 +530,14 @@ ol.group.rk-list > .pl + .pl::before { left: 84px; }
    ses proportions à n'importe quelle largeur. */
 .fut { container-type: inline-size; position: relative; display: block; width: 100%; max-width: 336px; color: #fff; text-decoration: none; --team-card: #3a3a3c; }
 .fut-in { position: relative; aspect-ratio: 336 / 300; }
-/* Fond : noir en haut, couleur d'équipe « boostée » en bas. */
-.fut-bg { position: absolute; inset: 0 14.3%; overflow: hidden; border-radius: 11.9cqw; border: 1px solid color-mix(in oklab, var(--team-card) 55%, #d070d0); background: linear-gradient(180deg, #1a1a1a 12%, var(--team-card) 100%); }
-@supports (color: oklch(from red l c h)) {
-  .fut-bg { background: linear-gradient(180deg, #1a1a1a 12%, oklch(from var(--team-card) clamp(0.38, calc(l * 1.25), 0.68) calc(c * 1.35) h) 100%); }
-}
-/* Le bas du portrait se fond dans la couleur d'équipe, foncée derrière le nom. */
-.fut { --deep: color-mix(in oklab, var(--team-card) 50%, #000); }
-@supports (color: oklch(from red l c h)) {
-  .fut { --deep: oklch(from var(--team-card) clamp(0.2, calc(l * 0.62), 0.34) calc(c * 1.1) h); }
-}
-.fut-bg:not(.card-back)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 66%, color-mix(in oklab, var(--deep) 88%, transparent) 80%, transparent 112%); }
+/* Fond : couleur d'équipe (FUT_COLORS dans app.js) en haut, puis un long
+   dégradé adouci vers le noir. */
+.fut-bg { position: absolute; inset: 0 14.3%; overflow: hidden; border-radius: 11.9cqw; border: 1px solid color-mix(in oklab, var(--team-card) 55%, #d070d0); --c: var(--team-card); --k: #111; background: linear-gradient(180deg, var(--c) 0%, color-mix(in oklab, var(--c) 66%, var(--k)) 20%, color-mix(in oklab, var(--c) 34%, var(--k)) 42%, color-mix(in oklab, var(--c) 12%, var(--k)) 62%, var(--k) 82%); }
+/* Voile léger derrière le nom, le drapeau et le logo : le maillot reste visible. */
+.fut-bg:not(.card-back)::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 62%, rgb(0 0 0 / 0.6) 75%, rgb(0 0 0 / 0.72) 100%); }
 /* Portrait : tête au-dessus du nom. Il reste dans la carte, coupé à ses bords
-   arrondis, et s'efface vers le bas. */
-.fut-face { position: absolute; left: -35.4%; bottom: 0; width: 170.8%; max-width: none; height: 100%; object-fit: contain; object-position: bottom; --fade: linear-gradient(180deg, #000 65%, transparent 100%); -webkit-mask-image: var(--fade); mask-image: var(--fade); }
+   arrondis, et s'efface à peine tout en bas. */
+.fut-face { position: absolute; left: -35.4%; bottom: 0; width: 170.8%; max-width: none; height: 100%; object-fit: contain; object-position: bottom; --fade: linear-gradient(180deg, #000 82%, transparent 104%); -webkit-mask-image: var(--fade); mask-image: var(--fade); }
 .fut-top { position: absolute; left: 19.5%; top: 2.2%; display: grid; justify-items: center; line-height: 1.1; }
 .fut-ovr { margin-bottom: 1.2cqw; font-size: 14.5cqw; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .fut-ovr:empty { display: none; }
