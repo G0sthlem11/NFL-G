@@ -425,11 +425,20 @@ main { max-width: calc(var(--max) + 2 * var(--gutter)); min-height: 70vh; margin
 .count { margin-left: 4px; font-weight: 500; }
 
 /* --- Onglet Équipes ------------------------------------------------------------ */
-.conf-switch { margin-top: 6px; }
+.stand-switch { margin-top: 6px; max-width: 420px; }
+.conf-switch { margin-top: 8px; }
+.is-conf .divisions { margin-top: 20px; }
+.st-rank { flex: none; width: 20px; color: var(--text-2); font-weight: 500; text-align: right; }
 .conf .section-h { display: none; }
 .standings th:first-child { width: 100%; }
-.standings td { min-width: 68px; }
+.standings td { min-width: 62px; }
 .st-team { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.mark { flex: none; display: block; width: 16px; height: 16px; fill: currentColor; }
+.mark .ln { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.st-mark { flex: none; margin-left: -3px; color: var(--text-2); }
+.st-mark + .st-mark { margin-left: -6px; }
+.marks-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 20px; padding: 0 16px; color: var(--text-2); font-size: 0.8125rem; }
+.marks-legend li { display: flex; align-items: center; gap: 6px; }
 @media (max-width: 799px) {
   .confs[data-conf="AFC"] [data-c="NFC"], .confs[data-conf="NFC"] [data-c="AFC"] { display: none; }
 }
@@ -440,9 +449,15 @@ main { max-width: calc(var(--max) + 2 * var(--gutter)); min-height: 70vh; margin
   .conf .section-h + .divisions .group-label { margin-top: 16px; }
   .divisions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 16px; }
 }
+/* Par conférence : AFC et NFC côte à côte, une colonne chacune. */
+@media (min-width: 800px) {
+  .confs.is-conf { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+  .is-conf .divisions { display: block; margin-top: 12px; }
+  .confs.is-conf .standings td { min-width: 68px; }
+}
 /* Quatre divisions de front : cellules resserrées pour « Commanders 6-7-1 −162 ». */
 @media (min-width: 1080px) {
-  .divisions { grid-template-columns: repeat(4, 1fr); }
+  .confs:not(.is-conf) .divisions { grid-template-columns: repeat(4, 1fr); }
   .standings td, .standings thead th { min-width: 0; padding-left: 4px; padding-right: 6px; }
   .standings :is(th, td):last-child { padding-right: 14px; }
   .standings th:first-child { padding-left: 14px; padding-right: 0; }

@@ -8,6 +8,7 @@ import polars as pl
 from .best import compute_best
 from .cache import SeasonCache
 from .key_players import MvpScale, load_config, select_match_key_players
+from . import clinch
 from .models import (BestTeam, DivisionStandings, Game, GameDetail, MaddenRatings, MatchKeyPlayers, Meta,
                      PlayerGame, PlayerSeason, Rankings, RosterIndex, RosterTeam, StandingRow, Team, WeekInfo)
 from .normalize import as_int, as_str, to_game, to_player_line, to_team_stats, week_label
@@ -146,7 +147,8 @@ class NflRepository:
         teams = self.cache.get("teams")
         if teams.is_empty():
             return []
-        return compute_standings(self._schedules(), teams)
+        schedules = self._schedules()
+        return clinch.apply(compute_standings(schedules, teams), self.cache.get("clinch"), schedules)
 
     def player_season(self, player_id: str) -> PlayerSeason | None:
         ps = self.cache.get("player_stats")

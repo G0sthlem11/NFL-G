@@ -219,6 +219,9 @@ class StandingRow(BaseModel):
     home_record: str
     away_record: str
     streak: str | None = None  # « V3 », « D1 », « N1 »
+    clinch: str | None = None  # "division", "playoffs" ou "out" (éliminée), voir clinch.py
+    conf_rank: int | None = None  # rang dans la conférence, selon le bilan
+    star: str | None = None  # "seed" (première place assurée) ou "champion" de conférence
 
 
 class DivisionStandings(BaseModel):
