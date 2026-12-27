@@ -2,7 +2,8 @@
 //   #/                 semaine courante
 //   #/week/8           semaine
 //   #/game/<id>        match
-//   #/standings        équipes : classement, puis #/roster/HOU (#/rosters y mène aussi)
+//   #/standings        équipes : classement par division, puis #/roster/HOU (#/rosters y mène aussi)
+//   #/standings/conference  équipes : classement par conférence
 //   #/rankings/WR      joueurs par poste
 //   #/player/<id>      joueur
 //   #/best/15          équipe type d'une semaine (#/best : la dernière complète), #/best/season : de la saison
@@ -1110,6 +1111,11 @@ view.addEventListener("click", (e) => {
     anim.enter(box.querySelector(`[data-c="${state.conf}"]`), 0);
     return;
   }
+  const s = e.target.closest(".stand-switch [data-seg]");
+  if (s && pickSegment(s)) {
+    go(s.dataset.seg === "conference" ? "#/standings/conference" : "#/standings", { replace: true });
+    return;
+  }
   // Ligne de tableau : toute la ligne mène à la page de son lien.
   const row = e.target.closest("tr[data-href]");
   if (row && !e.target.closest("a, button")) go(row.dataset.href);
@@ -1118,16 +1124,42 @@ view.addEventListener("click", (e) => {
 // --- Classement -------------------------------------------------------
 const fmtDiff = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0");
 
-function standingsTable(d) {
+// Symboles de playoffs (app/data/clinch.py), à droite du nom de l'équipe.
+const mark = (path) => `<svg class="mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${path}</svg>`;
+const MARKS = {
+  star: mark(`<path d="M12 2.800l2.850 5.900 6.450.9-4.700 4.500 1.150 6.400L12 17.400l-5.750 3.100 1.150-6.400-4.700-4.500 6.450-.9z"/>`),
+  division: mark(`<path d="M7 3h10v7a5 5 0 0 1-10 0z"/><path class="ln" d="M7 5H3.500v1.500A3.500 3.500 0 0 0 7 10M17 5h3.500v1.500A3.500 3.500 0 0 1 17 10M12 15v4"/><rect x="7" y="18.500" width="10" height="2.700" rx="1.200"/>`),
+  playoffs: mark(`<rect x="4.500" y="10.500" width="15" height="10.500" rx="2.600"/><path class="ln" d="M8 11V7.500a4 4 0 0 1 8 0V11"/>`),
+  out: mark(`<path class="ln" d="M6 6l12 12M18 6L6 18"/>`),
+};
+const MARK_LABELS = { division: "Division assurée", playoffs: "Qualifiée pour les playoffs", out: "Éliminée" };
+const STAR_LABELS = { seed: "Première place de la conférence assurée", champion: "Championne de conférence" };
+
+function standingMarks(r) {
+  const one = (icon, label) => `<span class="st-mark" title="${label}">${icon}<span class="visually-hidden">${label}</span></span>`;
+  return (r.clinch ? one(MARKS[r.clinch], MARK_LABELS[r.clinch]) : "") + (r.star ? one(MARKS.star, STAR_LABELS[r.star]) : "");
+}
+
+// Légende : seulement les symboles présents sur la page.
+function marksLegend(divisions) {
+  const rows = divisions.flatMap((d) => d.rows);
+  const items = ["division", "playoffs", "out"].filter((k) => rows.some((r) => r.clinch === k)).map((k) => [MARKS[k], MARK_LABELS[k]]);
+  const star = rows.find((r) => r.star === "champion") || rows.find((r) => r.star);
+  if (star) items.push([MARKS.star, STAR_LABELS[star.star]]);
+  return items.length ? `<ul class="marks-legend">${items.map(([i, l]) => `<li>${i}${l}</li>`).join("")}</ul>` : "";
+}
+
+// ranked : avec le rang de conférence devant chaque équipe.
+function standingsTable(d, ranked = false) {
   return `
     <div class="division">
-      <h3 class="group-label">${esc(d.name)}</h3>
+      ${d.name ? `<h3 class="group-label">${esc(d.name)}</h3>` : ""}
       <div class="group">
         <table class="data standings">
           <thead><tr><th scope="col"><span class="visually-hidden">Équipe</span></th><th scope="col" title="Victoires-défaites(-nuls)">Bilan</th><th scope="col" title="Différence de points">Diff.</th></tr></thead>
           <tbody>${d.rows.map((r) => `
             <tr data-href="${rosterHref(r.team)}">
-              <th scope="row"><a class="st-team" href="${rosterHref(r.team)}" title="${esc(r.name)}">${logoPicture(r.team, 26)}<span>${esc(teamNick(r.team))}</span></a></th>
+              <th scope="row"><a class="st-team" href="${rosterHref(r.team)}" title="${esc(r.name)}">${ranked ? `<span class="st-rank">${r.conf_rank}</span>` : ""}${logoPicture(r.team, 26)}<span>${esc(teamNick(r.team))}</span>${standingMarks(r)}</a></th>
               <td class="is-strong">${record(r)}</td>
               <td>${fmtDiff(r.diff)}</td>
             </tr>`).join("")}</tbody>
@@ -1136,7 +1168,12 @@ function standingsTable(d) {
     </div>`;
 }
 
-async function renderStandings() {
+// Une conférence : toutes ses équipes à la suite, selon leur bilan.
+const conferenceTable = (divisions) =>
+  standingsTable({ rows: divisions.flatMap((d) => d.rows).sort((a, b) => a.conf_rank - b.conf_rank) }, true);
+
+async function renderStandings(arg) {
+  const byConf = arg === "conference";
   document.title = "Équipes — NFL Gameday";
   setBar({ title: "Équipes" });
   loadingLater();
@@ -1149,12 +1186,15 @@ async function renderStandings() {
     return;
   }
   if (seq !== state.routeSeq) return;
+  const tables = (list) => (byConf ? conferenceTable(list) : list.map((d) => standingsTable(d)).join(""));
   paint(`
-    <div class="confs" data-conf="${state.conf}">
+    <div class="stand-switch">${segmented([{ key: "division", html: "Division" }, { key: "conference", html: "Conférence" }], byConf ? "conference" : "division", "Classement")}</div>
+    <div class="confs${byConf ? " is-conf" : ""}" data-conf="${state.conf}">
       <div class="conf-switch">${confSwitch()}</div>
-      ${["AFC", "NFC"].map((c) => `<section class="conf" data-c="${c}"><h2 class="section-h">${c}</h2><div class="divisions">${divisions.filter((d) => d.conference === c).map(standingsTable).join("")}</div></section>`).join("")}
+      ${["AFC", "NFC"].map((c) => `<section class="conf" data-c="${c}"><h2 class="section-h">${c}</h2><div class="divisions">${tables(divisions.filter((d) => d.conference === c))}</div></section>`).join("")}
     </div>
-    <p class="note">Saison régulière ${state.meta.season}, calculée à partir des résultats. Départage simplifié : confrontations directes, division, conférence, différence de points.</p>`);
+    ${marksLegend(divisions)}
+    <p class="note">Saison régulière ${state.meta.season}, calculée à partir des résultats.</p>`);
 }
 
 // --- Stats par poste (fiches joueurs et classements) ---------------------
@@ -2014,7 +2054,7 @@ async function route(quiet = false) {
   const [page, arg] = currentHash().replace(/^#\/?/, "").split("/").filter(Boolean);
   if (page === "week" && /^\d+$/.test(arg || "")) return renderWeek(Number(arg), quiet);
   if (page === "game" && arg) return renderGame(decodeURIComponent(arg));
-  if (page === "standings" || page === "rosters") return renderStandings();
+  if (page === "standings" || page === "rosters") return renderStandings(arg);
   if (page === "rankings") return renderRankings(arg ? decodeURIComponent(arg).toUpperCase() : null);
   if (page === "best") return renderBest(arg);
   if (page === "player" && arg) return renderPlayer(decodeURIComponent(arg));

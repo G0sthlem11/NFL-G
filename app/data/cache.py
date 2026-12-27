@@ -22,7 +22,7 @@ from typing import Callable
 import nflreadpy as nfl
 import polars as pl
 
-from . import derive, rosters
+from . import clinch, derive, rosters
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ STABLE_DATASETS = ("prev_player_stats", "prev_pfr_def")
 
 DATASETS = ("schedules", "teams", "player_stats", "team_stats", "pfr_def",
             "quarter_scores", "first_downs", "prev_player_stats", "prev_pfr_def",
-            "snap_counts", "players", "rosters", "depth_charts")
+            "snap_counts", "players", "rosters", "depth_charts", "clinch")
 
 TEAM_COLUMNS = ["team_abbr", "team_name", "team_nick", "team_conf", "team_division",
                 "team_color", "team_color2"]
@@ -171,6 +171,7 @@ def _download(season: int, keep: dict[str, pl.DataFrame] | None = None) -> dict[
         "players": players,
         "rosters": _rosters(season),
         "depth_charts": _depth_charts(season),
+        "clinch": clinch.load(season),
     }
 
 
